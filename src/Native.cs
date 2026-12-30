@@ -60,6 +60,58 @@ namespace AutomaAt
             Send(i);
         }
 
+        public static void Wheel(int notches) // 正=上
+        {
+            for (int i = 0; i < Math.Abs(notches); i++)
+            {
+                INPUT w = new INPUT(); w.type = 0; w.u.mi.dwFlags = 0x800; w.u.mi.mouseData = unchecked((uint)(notches > 0 ? 120 : -120));
+                Send(w); Thread.Sleep(40);
+            }
+        }
+
+        // ---- 記録用：マウスの見張りと、窓の切り替え ----
+        [StructLayout(LayoutKind.Sequential)] struct MSLL { public POINT pt; public uint mouseData, flags, time; public IntPtr extra; }
+        delegate IntPtr HookProc(int code, IntPtr w, IntPtr l);
+        [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookExW(int id, HookProc p, IntPtr mod, uint tid);
+        [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+        [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h, int code, IntPtr w, IntPtr l);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandleW(string n);
+        [DllImport("user32.dll")] static extern uint GetDoubleClickTime();
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint a);
+
+        public static int DoubleClickMs() { return (int)GetDoubleClickTime(); }
+        public static IntPtr Foreground() { return GetForegroundWindow(); }
+        public static void SetForeground(IntPtr h) { SetForegroundWindow(h); }
+        public static bool IsMine(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p == (uint)System.Diagnostics.Process.GetCurrentProcess().Id; }
+        /// <summary>その窓だけスクリーンショットに写らないようにする（古いWindowsでは何も起きない）</summary>
+        public static void HideFromCapture(IntPtr h) { SetWindowDisplayAffinity(h, 0x11); }
+
+        public sealed class MouseHook : IDisposable
+        {
+            uint tid; readonly Thread th; readonly ManualResetEvent ready = new ManualResetEvent(false); readonly HookProc keep; IntPtr hook;
+            public bool Installed { get; private set; }
+            public MouseHook(Action<int, int, int, int> on) // メッセージ, x, y, ホイール量
+            {
+                keep = delegate(int code, IntPtr w, IntPtr l)
+                {
+                    if (code >= 0 && w.ToInt64() != 0x200) { MSLL m = (MSLL)Marshal.PtrToStructure(l, typeof(MSLL)); on((int)w.ToInt64(), m.pt.X, m.pt.Y, (short)(m.mouseData >> 16)); }
+                    return CallNextHookEx(IntPtr.Zero, code, w, l);
+                };
+                th = new Thread(delegate()
+                {
+                    tid = GetCurrentThreadId(); hook = SetWindowsHookExW(14, keep, GetModuleHandleW(null), 0); Installed = hook != IntPtr.Zero; ready.Set();
+                    if (!Installed) return;
+                    MSG m; while (GetMessageW(out m, IntPtr.Zero, 0, 0) > 0) { }
+                    UnhookWindowsHookEx(hook);
+                });
+                th.IsBackground = true; th.Priority = ThreadPriority.AboveNormal; th.Start(); ready.WaitOne(2000);
+            }
+            public void Dispose() { if (Installed) PostThreadMessageW(tid, 0x12, IntPtr.Zero, IntPtr.Zero); th.Join(1000); }
+        }
+
         // ---- キーボード ----
         static readonly HashSet<ushort> Extended = new HashSet<ushort> { 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B };
 

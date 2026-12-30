@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -46,14 +48,35 @@ namespace AutomaAt
                         report("文字入力", t.Text == "Abc-123 日本語", "「" + t.Text + "」");
                         host.Type("a", "\ue021"); Pump(200); host.Paste("貼り付けOK"); Pump(400);
                         report("Ctrl+Aと貼り付け", t.Text == "貼り付けOK", "「" + t.Text + "」");
+                        Script(f, tpl, delegate { return clicks; }, report);
                     }
                 }
                 catch (ScriptError e) { report("操作", false, e.Message); }
             }
             try { Native.Move(back.X, back.Y); } catch (ScriptError) { }
             using (Native.StopKey k = new Native.StopKey(delegate { })) report("停止キー Shift+Alt+C", k.Registered, k.Registered ? "" : "他のアプリが使用中");
+            using (Native.MouseHook h = new Native.MouseHook(delegate { })) report("記録用のマウス読み取り", h.Installed, h.Installed ? "" : "セキュリティ設定で禁止されている可能性");
             log(all ? "すべてOKです。" : "NGの行があります。このログを残しておいてください。");
             return all;
+        }
+        /// <summary>小さなスクリプトを1本、本番と同じ道すじで動かす</summary>
+        static void Script(Form f, Pixels tpl, Func<int> clicks, Action<string, bool, string> report)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "オートマ診断 " + Guid.NewGuid().ToString("N").Substring(0, 8) + ".at"); Directory.CreateDirectory(dir);
+            try
+            {
+                using (Bitmap b = Recorder.ToBitmap(tpl)) b.Save(Path.Combine(dir, "ボタン.png"), System.Drawing.Imaging.ImageFormat.Png);
+                string py = Path.Combine(dir, "check.py");
+                File.WriteAllText(py, "from at import *\nimport json\nm = wait(Pattern(\"ボタン.png\").similar(0.9), 3)\nclick(m)\ntry:\n    find(Pattern(\"ボタン.png\").similar(1.0).targetOffset(1, 1))\nexcept FindFailed:\n    pass\nprint(f\"{json.dumps([1])} script ok\")\n", new UTF8Encoding(false));
+                int before = clicks(); List<string> lines = new List<string>(); RunResult r = null;
+                Thread t = new Thread(delegate() { try { r = new Runner(py, lines.Add).Run(); } catch (Exception e) { lines.Add(e.ToString()); } });
+                t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start();
+                Stopwatch w = Stopwatch.StartNew(); while (t.IsAlive && w.ElapsedMilliseconds < 30000) Pump(30);
+                Pump(300);
+                bool ok = r != null && r.Outcome == Outcome.Ok && lines.Contains("[1] script ok") && clicks() == before + 1;
+                report("スクリプトの実行", ok, ok ? "" : "押した回数 " + (clicks() - before) + "\r\n" + string.Join("\r\n", lines.ToArray()));
+            }
+            finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
         }
         static void Pump(int ms) { Stopwatch w = Stopwatch.StartNew(); while (w.ElapsedMilliseconds < ms) { Application.DoEvents(); Thread.Sleep(10); } }
     }

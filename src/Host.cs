@@ -76,7 +76,7 @@ namespace AutomaAt
             Pixels t = Image(name);
             Rectangle r = Rectangle.Intersect(new Rectangle(x, y, w, h), SystemInformation.VirtualScreen);
             if (r.Width <= 0 || r.Height <= 0) throw new ScriptError("探す範囲が画面の外です。");
-            Stopwatch sw = Stopwatch.StartNew();
+            Stopwatch sw = Stopwatch.StartNew(); bool moved = false;
             while (true)
             {
                 Check();
@@ -84,6 +84,17 @@ namespace AutomaAt
                 List<Hit> hits = Matcher.Find(s, t, sim);
                 if (hits.Count > 0) return hits.ToArray();
                 if (sw.Elapsed.TotalSeconds >= timeout) return new Hit[0];
+                // マウスが乗って見た目が変わっているだけかもしれない。惜しい候補の上にいるなら、一度だけ脇へどける
+                if (!moved && sw.Elapsed.TotalSeconds >= Math.Min(1.0, timeout / 3))
+                {
+                    moved = true; Point c = Native.Cursor();
+                    foreach (Hit n in Matcher.Find(s, t, Math.Max(0.4, sim - 0.3)))
+                    {
+                        if (!Rectangle.Inflate(new Rectangle(n.X, n.Y, n.W, n.H), 12, 12).Contains(c)) continue;
+                        Rectangle v = SystemInformation.VirtualScreen; int ny = n.Y + n.H + 60 < v.Bottom ? n.Y + n.H + 60 : n.Y - 60;
+                        Native.Move(c.X, Math.Max(v.Y, ny)); log("マウスが " + name + " に乗っていたので、脇へどけて探し直します。"); break;
+                    }
+                }
                 Sleep(0.1);
             }
         }
@@ -112,6 +123,7 @@ namespace AutomaAt
             }
             finally { if (mods.Length > 0) Native.KeyUp(mods); }
         }
+        public void Wheel(int notches) { Check(); Native.Wheel(notches); }
         public void Move(int x, int y) { Check(); Native.Move(x, y); }
         public void Drag(int x1, int y1, int x2, int y2)
         {

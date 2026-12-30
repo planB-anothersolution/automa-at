@@ -5,13 +5,13 @@ using System.Threading;
 using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("オートマ")]
-[assembly: System.Reflection.AssemblyVersion("0.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.4.0.0")]
 
 namespace AutomaAt
 {
     internal static class App
     {
-        public const string Version = "v0.1.0";
+        public const string Version = "v0.4.0";
 
         [STAThread]
         static int Main(string[] args)

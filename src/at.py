@@ -1,10 +1,12 @@
-# 操作の命令。スクリプトの「from at import *」で読み込まれる。
+# オートマの命令。スクリプトの「from at import *」で読み込まれる。
 # _h は C# 側の Host（画面・マウス・キーボードの本体）
 
 class FindFailed(Exception):
     pass
 
 FOREVER = 1e9
+WHEEL_UP = 1
+WHEEL_DOWN = -1
 
 class Settings(object):
     MinSimilarity = 0.7      # .similar() を書かなかったときの既定値
@@ -157,6 +159,11 @@ class Region(object):
     mouseMove = hover
     def dragDrop(self, a, b):
         a = self._point(a); b = self._point(b); _h.Drag(a.x, a.y, b.x, b.y); return 1
+    def wheel(self, *a):
+        """wheel(方向, 回数) または wheel(相手, 方向, 回数)"""
+        a = list(a)
+        if len(a) == 3: self.hover(a.pop(0))
+        _h.Wheel(int(a[0]) * int(a[1])); return 1
     def type(self, *a):
         a = list(a); mods = ""
         if len(a) == 3 or (len(a) == 2 and _is_mods(a[1])): mods = _mods(a.pop())
@@ -204,6 +211,9 @@ def rightClick(t, *a): return _all().rightClick(t, *a)
 def hover(t): return _all().hover(t)
 def mouseMove(t): return _all().hover(t)
 def dragDrop(a, b): return _all().dragDrop(a, b)
+def wheel(*a): return _all().wheel(*a)
+def setAutoWaitTimeout(sec): Settings.AutoWaitTimeout = float(sec)
+def getAutoWaitTimeout(): return Settings.AutoWaitTimeout
 def paste(*a): return _all().paste(*a)
 def keyDown(k): _h.KeyDown(k)
 def keyUp(k): _h.KeyUp(k)

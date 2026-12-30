@@ -65,9 +65,11 @@ namespace AutomaAt
                 using (Native.StopKey key = new Native.StopKey(Stop))
                 {
                     if (!key.Registered) log("[注意] 停止キー Shift+Alt+C を登録できませんでした（他のアプリが使用中）。");
-                    ScriptScope mod = Python.CreateModule(py, "at", "<at>");
+                    // 名前に < > を使うと、Windowsではパスとして扱われた時点でエラーになる
+                    string shim = Path.Combine(app, "at_builtin.py");
+                    ScriptScope mod = Python.CreateModule(py, "at", shim);
                     mod.SetVariable("_h", host);
-                    py.CreateScriptSourceFromString(Shim(), "<at>", SourceCodeKind.File).Execute(mod);
+                    py.CreateScriptSourceFromString(Shim(), shim, SourceCodeKind.File).Execute(mod);
 
                     // 1行ごとに停止キーを確かめる（無限ループでも止められるように）
                     TracebackDelegate trace = null;
@@ -99,7 +101,8 @@ namespace AutomaAt
                         string full = py.GetService<ExceptionOperations>().FormatException(e);
                         string esc = Regex.Escape(script);
                         foreach (Match m in Regex.Matches(full, "File \"" + esc + "\", line (\\d+)")) res.Line = int.Parse(m.Groups[1].Value);
-                        log(string.Format("[エラー] {0}行目: {1}{2}", res.Line, e is ScriptError ? "" : TypeName(full), e.Message));
+                        log("[エラー] " + (res.Line > 0 ? res.Line + "行目: " : "") + (e is ScriptError ? "" : TypeName(full)) + e.Message);
+                        if (res.Line == 0) log("スクリプトの外側で起きた問題です。次の内容を開発者に伝えてください:\r\n" + e.GetType().Name + "\r\n" + e.StackTrace);
                     }
                 }
             }
