@@ -10,9 +10,10 @@ namespace AutomaAt
         public sealed class Result { public Rectangle Box; public int Dx, Dy; public int Count; }
 
         /// <summary>座標はすべて画像 s の中の位置。area はそのモニターの範囲。</summary>
-        public static Result Choose(Pixels s, Rectangle area, int x, int y)
+        public static Result Choose(Pixels s, Rectangle area, int x, int y, Rectangle? part)
         {
-            Rectangle core = Mark(s, area, x, y), box = Pad(core, 5, 5, area);
+            // 部品の枠が分かっていればそれを、分からなければ見た目から推定する
+            Rectangle core = part != null ? Rectangle.Intersect(part.Value, area) : Mark(s, area, x, y), box = part != null ? core : Pad(core, 5, 5, area);
             Point aim = core.Contains(x, y) ? new Point(box.X + box.Width / 2, box.Y + box.Height / 2) : new Point(x, y);
             int n = 0;
             for (int i = 0; i < 7; i++) // 画面に1か所だけになるまで、周りを含めて広げる

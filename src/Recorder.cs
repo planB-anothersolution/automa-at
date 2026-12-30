@@ -19,12 +19,12 @@ namespace AutomaAt
     {
         sealed class Shot { public Pixels P; public Point Mouse; }
         enum Kind { Down, Up, Wheel, Code, Undo, End }
-        sealed class Ev { public Kind K; public string Button; public Point P; public int Delta; public long T; public Shot[] Shots; public string Text; }
+        sealed class Ev { public Kind K; public string Button; public Point P; public int Delta; public long T; public Shot[] Shots; public string Text; public UiaItem Item; }
         public sealed class Step { public string Code; public Bitmap Thumb; public List<string> Files = new List<string>(); }
 
         readonly string dir; readonly Action changed; readonly Func<Rectangle> ignore;
         readonly List<Shot> ring = new List<Shot>(); readonly Queue<Ev> queue = new Queue<Ev>();
-        readonly Thread grab, work; readonly Native.MouseHook hook; volatile bool ending; readonly Stopwatch clock = Stopwatch.StartNew();
+        readonly Thread grab, work, ask; volatile UiaItem under; readonly Native.MouseHook hook; volatile bool ending; readonly Stopwatch clock = Stopwatch.StartNew();
         readonly Rectangle[] monitors; Rectangle vs;
         public readonly List<Step> Steps = new List<Step>();
         public bool HookOk { get { return hook.Installed; } }
@@ -36,6 +36,7 @@ namespace AutomaAt
             Screen[] a = Screen.AllScreens; monitors = new Rectangle[a.Length]; for (int i = 0; i < a.Length; i++) monitors[i] = a[i].Bounds;
             grab = new Thread(Grab); grab.IsBackground = true; grab.Start();
             work = new Thread(Work); work.IsBackground = true; work.Start();
+            ask = new Thread(AskUnder); ask.IsBackground = true; ask.SetApartmentState(ApartmentState.MTA); ask.Start();
             hook = new Native.MouseHook(OnMouse);
         }
 
@@ -60,6 +61,20 @@ namespace AutomaAt
             }
         }
 
+        /// <summary>
+        /// マウスの下の部品を先に尋ねておく。押してから尋ねると、画面が切り替わって別の部品の答えが返るため。
+        /// </summary>
+        void AskUnder()
+        {
+            Point last = new Point(int.MinValue / 2, 0); long at = -9999;
+            while (!ending)
+            {
+                Thread.Sleep(40); Point p = Native.Cursor(); long now = clock.ElapsedMilliseconds;
+                if ((p == last && now - at < 500) || ignore().Contains(p)) continue;
+                last = p; UiaItem i = UiaItem.FromPoint(p.X, p.Y); at = clock.ElapsedMilliseconds; if (i != null) i.At = at; under = i;
+            }
+        }
+
         // Windowsから直接呼ばれる。ここで時間を使うとマウス全体が重くなるので、積むだけ
         void OnMouse(int msg, int x, int y, int delta)
         {
@@ -73,7 +88,7 @@ namespace AutomaAt
                 case 0x20A: e.K = Kind.Wheel; e.Delta = delta; break;
                 default: return;
             }
-            if (e.K != Kind.Up) { if (ignore().Contains(e.P)) return; lock (ring) e.Shots = ring.ToArray(); }
+            if (e.K != Kind.Up) { if (ignore().Contains(e.P)) return; lock (ring) e.Shots = ring.ToArray(); UiaItem i = under; if (i != null && i.Box.Contains(e.P) && e.T - i.At < 2000) e.Item = i; }
             Put(e);
         }
         void Put(Ev e) { lock (queue) { queue.Enqueue(e); Monitor.Pulse(queue); } }
@@ -125,18 +140,20 @@ namespace AutomaAt
         }
         static bool Near(Point a, Point b, int d) { return Math.Abs((long)a.X - b.X) <= d && Math.Abs((long)a.Y - b.Y) <= d; }
 
-        void Add(string verb, Ev e) { Step s = new Step(); s.Code = verb + "(" + Mark(s, e.Shots, e.P) + ")" + Warn(s); Push(s); }
-        void Drag(Ev from, Point to) { Step s = new Step(); string a = Mark(s, from.Shots, from.P); s.Code = "dragDrop(" + a + ", " + Mark(s, from.Shots, to) + ")" + Warn(s); Push(s); }
+        void Add(string verb, Ev e) { Step s = new Step(); s.Code = verb + "(" + Mark(s, e.Shots, e.P, e.Item) + ")" + Warn(s); Push(s); }
+        void Drag(Ev from, Point to) { Step s = new Step(); string a = Mark(s, from.Shots, from.P, from.Item); s.Code = "dragDrop(" + a + ", " + Mark(s, from.Shots, to, null) + ")" + Warn(s); Push(s); }
         bool vague; string Warn(Step s) { bool v = vague; vague = false; return v ? "  # 注意: 似た場所が複数あります" : ""; }
         void Push(Step s) { lock (Steps) Steps.Add(s); changed(); }
 
         /// <summary>その場所の目印を画像に保存し、コードでの書き方を返す</summary>
-        string Mark(Step step, Shot[] shots, Point p)
+        string Mark(Step step, Shot[] shots, Point p, UiaItem item)
         {
             if (shots.Length == 0) throw new ScriptError("画面を読み取れなかったため、1つ記録できませんでした。");
             Rectangle mon = vs; foreach (Rectangle r in monitors) if (r.Contains(p)) mon = r;
             mon.Offset(-vs.X, -vs.Y); int x = p.X - vs.X, y = p.Y - vs.Y;
-            Pixels now = shots[shots.Length - 1].P; Cropper.Result c = Cropper.Choose(now, mon, x, y);
+            Pixels now = shots[shots.Length - 1].P; Rectangle? part = null;
+            if (item != null && item.GoodBox) { Rectangle r = item.Box; r.Offset(-vs.X, -vs.Y); if (mon.Contains(r)) part = r; }
+            Cropper.Result c = Cropper.Choose(now, mon, x, y, part);
             // マウスが乗ると色が変わる部品のために、乗る前の見た目があればそちらを使う
             Rectangle around = Rectangle.Inflate(c.Box, 25, 25);
             for (int i = shots.Length - 2; i >= 0; i--)
@@ -145,8 +162,7 @@ namespace AutomaAt
                 try { if (Matcher.Find(Cropper.Cut(shots[i].P, c.Box), Cropper.Cut(now, c.Box), 0.55).Count > 0) now = shots[i].P; } catch (ScriptError) { }
                 break;
             }
-            Pixels cut = Cropper.Cut(now, c.Box); string name; int n = 1;
-            do name = "rec" + (n++).ToString("00") + ".png"; while (File.Exists(Path.Combine(dir, name)));
+            Pixels cut = Cropper.Cut(now, c.Box); string name = Names.Free(dir, item == null ? null : item.Name, "rec");
             Bitmap b = ToBitmap(cut); b.Save(Path.Combine(dir, name), ImageFormat.Png); step.Files.Add(Path.Combine(dir, name));
             if (step.Thumb == null) step.Thumb = b; else b.Dispose();
             if (c.Count != 1) vague = true;
@@ -160,7 +176,7 @@ namespace AutomaAt
         }
 
         /// <summary>止めて、残りを処理し終えるまで待つ</summary>
-        public void Finish() { if (ending) return; hook.Dispose(); ending = true; Ev e = new Ev(); e.K = Kind.End; Put(e); work.Join(15000); grab.Join(2000); }
+        public void Finish() { if (ending) return; hook.Dispose(); ending = true; Ev e = new Ev(); e.K = Kind.End; Put(e); work.Join(15000); grab.Join(2000); ask.Join(1000); }
         public void Dispose() { Finish(); lock (Steps) foreach (Step s in Steps) if (s.Thumb != null) s.Thumb.Dispose(); }
 
         public static string Quote(string s)

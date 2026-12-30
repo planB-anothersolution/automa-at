@@ -34,8 +34,9 @@ namespace AutomaAt
             foreach (NumericUpDown n in new NumericUpDown[] { dx, dy }) { n.Minimum = -5000; n.Maximum = 5000; }
             Button test = Btn("今の画面で試す", 12, 514, 130); test.DialogResult = DialogResult.Yes;
             Button again = Btn("撮り直す", 150, 514, 100); again.DialogResult = DialogResult.Retry;
+            Button ren = Btn("名前を変える", 258, 514, 120); ren.DialogResult = DialogResult.No;
             Button ok = Btn("OK", 452, 514, 94); ok.DialogResult = DialogResult.OK; Button no = Btn("やめる", 554, 514, 94); no.DialogResult = DialogResult.Cancel;
-            Controls.AddRange(new Control[] { help, canvas, result, l1, dx, l2, dy, mid, l3, sim, simText, test, again, ok, no }); AcceptButton = ok; CancelButton = no;
+            Controls.AddRange(new Control[] { help, canvas, result, l1, dx, l2, dy, mid, l3, sim, simText, test, again, ren, ok, no }); AcceptButton = ok; CancelButton = no;
 
             sync = true; dx.Value = Clamp(s.Expr.Dx); dy.Value = Clamp(s.Expr.Dy);
             sim.Value = Math.Max(50, Math.Min(99, (int)Math.Round((s.Expr.Similar ?? 0.7) * 100))); sync = false;

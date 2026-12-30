@@ -55,6 +55,14 @@ namespace AutomaAt
             }
             try { Native.Move(back.X, back.Y); } catch (ScriptError) { }
             using (Native.StopKey k = new Native.StopKey(delegate { })) report("停止キー Shift+Alt+C", k.Registered, k.Registered ? "" : "他のアプリが使用中");
+            string label = "見つけて押す"; UiaItem ui = null;
+            using (Form f = new Form())
+            {
+                f.AutoScaleMode = AutoScaleMode.None; f.TopMost = true; f.StartPosition = FormStartPosition.CenterScreen; f.ClientSize = new Size(300, 100); Button b = new Button(); b.SetBounds(30, 25, 200, 50); b.Text = label; f.Controls.Add(b); f.Show(); Pump(300);
+                Rectangle r = b.RectangleToScreen(b.ClientRectangle); Thread t = new Thread(delegate() { ui = UiaItem.FromPoint(r.X + r.Width / 2, r.Y + r.Height / 2); }); t.IsBackground = true; t.Start();
+                Stopwatch w = Stopwatch.StartNew(); while (t.IsAlive && w.ElapsedMilliseconds < 5000) Pump(20);
+            }
+            report("部品の名前の読み取り", ui != null && ui.Name == label, ui == null ? "答えなし（画像だけで動きます）" : ui.Type + "「" + ui.Name + "」");
             using (Native.MouseHook h = new Native.MouseHook(delegate { })) report("記録用のマウス読み取り", h.Installed, h.Installed ? "" : "セキュリティ設定で禁止されている可能性");
             log(all ? "すべてOKです。" : "NGの行があります。このログを残しておいてください。");
             return all;

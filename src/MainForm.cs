@@ -29,12 +29,13 @@ namespace AutomaAt
             bar.Items.Add(new ToolStripSeparator());
             ToolStripButton pics = new ToolStripButton("画像表示"); pics.DisplayStyle = ToolStripItemDisplayStyle.Text; pics.CheckOnClick = true; pics.Checked = true;
             pics.ToolTipText = "コードの中の画像を、絵と文字で切り替えます"; pics.CheckedChanged += delegate { code.ShowImages = pics.Checked; }; bar.Items.Add(pics);
+            Add("画像の整理", delegate { CleanImages(); });
             Add("自己診断", delegate { Diagnose(); });
             ToolStripLabel hint = new ToolStripLabel("実行中の停止： Shift+Alt+C"); hint.Alignment = ToolStripItemAlignment.Right; hint.ForeColor = Color.Firebrick; bar.Items.Add(hint);
             bar.GripStyle = ToolStripGripStyle.Hidden; bar.Padding = new Padding(6, 4, 6, 4);
 
             code.Font = CodeFont(); code.Dock = DockStyle.Fill;
-            code.Edited += delegate { dirty = true; ShowTitle(); };
+            code.Edited += delegate { dirty = true; ShowTitle(); MarkUnused(); };
             code.ImageClicked += EditImage;
             logBox.Multiline = true; logBox.ReadOnly = true; logBox.ScrollBars = ScrollBars.Vertical; logBox.Dock = DockStyle.Bottom; logBox.Height = 170;
             logBox.BackColor = Color.FromArgb(32, 33, 36); logBox.ForeColor = Color.Gainsboro; logBox.Font = new Font(code.Font.FontFamily, 10.5f);
@@ -132,9 +133,80 @@ namespace AutomaAt
                 tip.SetToolTip(pic, "ダブルクリックでコードに挿入\n" + b.Width + " x " + b.Height);
                 pic.DoubleClick += delegate { Insert(name); };
                 Label l = new Label(); l.Text = name; l.AutoSize = true; l.Margin = new Padding(3, 0, 3, 10);
+                l.Tag = name; ContextMenuStrip m = new ContextMenuStrip(); m.Items.Add("名前を変える", null, delegate { RenameImage(name); }); m.Items.Add("ごみ箱へ", null, delegate { Recycle(new string[] { name }, true); }); pic.ContextMenuStrip = l.ContextMenuStrip = m;
                 images.Controls.Add(pic); images.Controls.Add(l);
             }
-            code.SetImages(d);
+            code.SetImages(d); MarkUnused();
+        }
+        // ---- 名前と整理 ----
+        /// <summary>どのスクリプトからも使われていない画像。同じフォルダの他の .py も見る</summary>
+        List<string> Unused()
+        {
+            List<string> r = new List<string>(); if (file == null) return r;
+            StringBuilder all = new StringBuilder(code.Code);
+            foreach (string p in Directory.GetFiles(Path.GetDirectoryName(file), "*.py")) if (!string.Equals(p, file, StringComparison.OrdinalIgnoreCase)) all.Append('\n').Append(File.ReadAllText(p, Encoding.UTF8));
+            string s = all.ToString();
+            foreach (string n in code.Images.Keys)
+            {
+                string stem = Path.GetFileNameWithoutExtension(n); // 拡張子を省いた "保存" という書き方もある
+                if (!Regex.IsMatch(s, "[\"']" + Regex.Escape(stem) + "(\\.png)?[\"']", RegexOptions.IgnoreCase)) r.Add(n);
+            }
+            return r;
+        }
+        void MarkUnused()
+        {
+            List<string> u; try { u = Unused(); } catch (IOException) { return; }
+            foreach (Control c in images.Controls) { string n = c.Tag as string; if (n == null) continue; bool no = u.Contains(n); string t = no ? n + "（未使用）" : n; if (c.Text != t) { c.Text = t; c.ForeColor = no ? Color.Gray : Color.Black; } }
+        }
+        void CleanImages()
+        {
+            if (running || file == null) return;
+            Try(delegate
+            {
+                List<string> u = Unused(); u.Sort(StringComparer.OrdinalIgnoreCase);
+                if (u.Count == 0) { MessageBox.Show(this, "使っていない画像はありません。", "画像の整理", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+                using (Form f = new Form()) using (CheckedListBox l = new CheckedListBox()) using (PictureBox p = new PictureBox())
+                {
+                    f.Font = Font; f.AutoScaleDimensions = new SizeF(96F, 96F); f.AutoScaleMode = AutoScaleMode.Dpi; f.Text = "画像の整理"; f.ClientSize = new Size(460, 330); f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MinimizeBox = f.MaximizeBox = false; f.StartPosition = FormStartPosition.CenterParent;
+                    Label t = new Label(); t.Text = "コードで使っていない画像です。チェックしたものをごみ箱へ移します。"; t.SetBounds(12, 12, 436, 22);
+                    l.SetBounds(12, 38, 250, 240); l.CheckOnClick = true; foreach (string n in u) l.Items.Add(n, true);
+                    p.SetBounds(272, 38, 176, 120); p.SizeMode = PictureBoxSizeMode.Zoom; p.BackColor = Color.WhiteSmoke; p.BorderStyle = BorderStyle.FixedSingle;
+                    l.SelectedIndexChanged += delegate { if (l.SelectedIndex >= 0) p.Image = code.Images[(string)l.SelectedItem]; }; l.SelectedIndex = 0;
+                    Button ok = new Button(); ok.Text = "ごみ箱へ"; ok.SetBounds(254, 288, 94, 30); ok.DialogResult = DialogResult.OK; Button no = new Button(); no.Text = "やめる"; no.SetBounds(354, 288, 94, 30); no.DialogResult = DialogResult.Cancel;
+                    f.Controls.AddRange(new Control[] { t, l, p, ok, no }); f.AcceptButton = ok; f.CancelButton = no;
+                    DialogResult r = f.ShowDialog(this); p.Image = null; if (r != DialogResult.OK) return;
+                    List<string> pick = new List<string>(); foreach (object o in l.CheckedItems) pick.Add((string)o);
+                    Recycle(pick, false);
+                }
+            });
+        }
+        void Recycle(IList<string> names, bool ask)
+        {
+            if (running || names.Count == 0) return;
+            if (ask && MessageBox.Show(this, names[0] + " をごみ箱へ移しますか？" + (Unused().Contains(names[0]) ? "" : "\nこの画像はコードで使われています。"), "オートマ", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
+            Try(delegate
+            {
+                foreach (string n in names) Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(Path.Combine(Path.GetDirectoryName(file), n), Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                Log(names.Count + " 個の画像をごみ箱へ移しました。");
+            });
+            ShowImages();
+        }
+        /// <summary>ファイル名と、コードの中の名前を同時に変える</summary>
+        void RenameImage(string name)
+        {
+            if (running || file == null) return;
+            string dir = Path.GetDirectoryName(file), to = AskName(new Bitmap(code.Images[name]), dir, name);
+            if (to == null || to == name) return;
+            Try(delegate
+            {
+                bool caseOnly = string.Equals(to, name, StringComparison.OrdinalIgnoreCase);
+                if (!caseOnly && File.Exists(Path.Combine(dir, to))) throw new ScriptError(to + " は既にあります。別の名前にしてください。");
+                File.Move(Path.Combine(dir, name), Path.Combine(dir, to));
+                string stem = Path.GetFileNameWithoutExtension(name), after = Regex.Replace(code.Code, "([\"'])" + Regex.Escape(stem) + "\\.png\\1", delegate(Match m) { return m.Groups[1].Value + to + m.Groups[1].Value; }, RegexOptions.IgnoreCase);
+                if (after != code.Code) { code.ReplaceRange(0, code.Code.Length, after); Save(); } // ファイル名とコードがずれないよう、すぐ保存する
+                Log("名前を変えました: " + name + " → " + to);
+            });
+            ShowImages();
         }
         static IEnumerable<Control> Each(Control p) { foreach (Control c in p.Controls) yield return c; }
         void Insert(string name) { code.InsertText("\"" + name + "\""); code.Focus(); }
@@ -158,12 +230,15 @@ namespace AutomaAt
         void CaptureImage(string fixedName)
         {
             if (running || (file == null && !Save())) return;
-            Rectangle vs = SystemInformation.VirtualScreen, sel = Rectangle.Empty;
-            Bitmap shot = Shoot(vs, delegate(Bitmap b) { using (Picker p = new Picker(b, vs)) { if (p.ShowDialog() == DialogResult.OK) sel = p.Selected; } return sel.Width >= 4 && sel.Height >= 4; });
+            Rectangle vs = SystemInformation.VirtualScreen, sel = Rectangle.Empty; string label = null;
+            Bitmap shot = Shoot(vs, delegate(Bitmap b) { using (Picker p = new Picker(b, vs)) { if (p.ShowDialog() == DialogResult.OK) sel = p.Selected; }
+                if (sel.Width < 4 || sel.Height < 4) return false;
+                if (fixedName == null) { Application.DoEvents(); UiaItem u = UiaItem.AtWithin(vs.X + sel.X + sel.Width / 2, vs.Y + sel.Y + sel.Height / 2, 1000); if (u != null) label = u.Name; }
+                return true; });
             if (shot == null) return;
             using (shot) using (Bitmap cut = shot.Clone(sel, PixelFormat.Format24bppRgb))
             {
-                string dir = Path.GetDirectoryName(file), name = fixedName ?? AskName(cut, dir);
+                string dir = Path.GetDirectoryName(file), name = fixedName ?? AskName(cut, dir, null, label);
                 if (name == null) return;
                 Try(delegate
                 {
@@ -191,6 +266,7 @@ namespace AutomaAt
                 {
                     DialogResult r; using (PatternDialog d = new PatternDialog(st, Font)) r = d.ShowDialog(this);
                     if (r == DialogResult.Retry) { CaptureImage(p.Name); return; }
+                    if (r == DialogResult.No) { string a = p.Build(); if (a != before) code.ReplaceRange(p.Start, p.End, a); RenameImage(p.Name); return; }
                     if (r == DialogResult.OK) { string after = p.Build(); if (after != before) { code.ReplaceRange(p.Start, p.End, after); Log("書き換え: " + after); } return; }
                     if (r != DialogResult.Yes) return;
                     Bitmap shot = Shoot(SystemInformation.VirtualScreen, null); if (shot == null) continue;
@@ -202,14 +278,16 @@ namespace AutomaAt
             finally { st.Image.Dispose(); if (st.Screen != null) st.Screen.Dispose(); code.Focus(); }
         }
 
-        string AskName(Bitmap cut, string dir)
+        string AskName(Bitmap cut, string dir, string rename) { using (cut) return AskName(cut, dir, rename, null); }
+        string AskName(Bitmap cut, string dir, string rename, string label)
         {
             using (Form f = new Form()) using (TextBox t = new TextBox()) using (PictureBox p = new PictureBox())
             {
                 f.Font = Font; f.Text = "画像の名前"; f.ClientSize = new Size(360, 190); f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MinimizeBox = f.MaximizeBox = false; f.StartPosition = FormStartPosition.CenterParent;
                 p.SetBounds(12, 12, 336, 90); p.Image = cut; p.BackColor = Color.WhiteSmoke; p.SizeMode = cut.Width > 336 || cut.Height > 90 ? PictureBoxSizeMode.Zoom : PictureBoxSizeMode.CenterImage;
                 // コードに書いてあるのにまだ無い画像を、名前の候補にする
-                string def = "image1.png"; int n = 1; while (File.Exists(Path.Combine(dir, def))) def = "image" + (++n) + ".png";
+                string def = rename ?? Names.Free(dir, label, "image");
+                if (rename == null)
                 foreach (Match m in Regex.Matches(code.Code, "\"([^\"\\\\/:*?<>|]+\\.png)\"")) if (!File.Exists(Path.Combine(dir, m.Groups[1].Value))) { def = m.Groups[1].Value; break; }
                 t.SetBounds(12, 114, 336, 26); t.Text = def;
                 Button ok = new Button(); ok.Text = "保存"; ok.SetBounds(168, 150, 86, 30); ok.DialogResult = DialogResult.OK;
@@ -219,7 +297,8 @@ namespace AutomaAt
                 {
                     string s = t.Text.Trim(); if (!s.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) s += ".png";
                     if (s.Length <= 4 || s.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { MessageBox.Show(f, "使えない名前です。"); continue; }
-                    if (File.Exists(Path.Combine(dir, s)) && MessageBox.Show(f, s + " を撮り直した画像で置き換えますか？", "確認", MessageBoxButtons.YesNo) != DialogResult.Yes) continue;
+                    if (s.IndexOf('\'') >= 0) { MessageBox.Show(f, "名前に ' は使えません。"); continue; }
+                    if (rename == null && File.Exists(Path.Combine(dir, s)) && MessageBox.Show(f, s + " を撮り直した画像で置き換えますか？", "確認", MessageBoxButtons.YesNo) != DialogResult.Yes) continue;
                     return s;
                 }
                 return null;
