@@ -1,0 +1,213 @@
+# 操作の命令。スクリプトの「from at import *」で読み込まれる。
+# _h は C# 側の Host（画面・マウス・キーボードの本体）
+
+class FindFailed(Exception):
+    pass
+
+FOREVER = 1e9
+
+class Settings(object):
+    MinSimilarity = 0.7      # .similar() を書かなかったときの既定値
+    AutoWaitTimeout = 3.0    # 秒数を書かなかったときに待つ時間
+
+class Key(object):
+    ENTER = "\n"; TAB = "\t"; ESC = "\x1b"; BACKSPACE = "\b"; DELETE = "\x7f"; SPACE = " "
+    UP = "\ue000"; RIGHT = "\ue001"; DOWN = "\ue002"; LEFT = "\ue003"
+    PAGE_UP = "\ue004"; PAGE_DOWN = "\ue005"; END = "\ue006"; HOME = "\ue007"; INSERT = "\ue008"
+    F1 = "\ue011"; F2 = "\ue012"; F3 = "\ue013"; F4 = "\ue014"; F5 = "\ue015"; F6 = "\ue016"
+    F7 = "\ue017"; F8 = "\ue018"; F9 = "\ue019"; F10 = "\ue01a"; F11 = "\ue01b"; F12 = "\ue01c"
+    SHIFT = "\ue020"; CTRL = "\ue021"; ALT = "\ue022"; WIN = "\ue023"
+
+class KeyModifier(object):
+    SHIFT = 1; CTRL = 2; WIN = 4; META = 4; ALT = 8
+    KEY_SHIFT = 1; KEY_CTRL = 2; KEY_WIN = 4; KEY_META = 4; KEY_ALT = 8
+
+_MODS = Key.SHIFT + Key.CTRL + Key.ALT + Key.WIN
+
+def _is_mods(m):
+    if isinstance(m, int):
+        return True
+    return isinstance(m, str) and len(m) > 0 and all(c in _MODS for c in m)
+
+def _mods(m):
+    if not m:
+        return ""
+    if isinstance(m, int):
+        return "".join(k for bit, k in ((1, Key.SHIFT), (2, Key.CTRL), (4, Key.WIN), (8, Key.ALT)) if m & bit)
+    if not _is_mods(m):
+        raise TypeError("修飾キーは Key.CTRL などで指定してください")
+    return m
+
+class Location(object):
+    def __init__(self, x, y):
+        self.x = int(x); self.y = int(y)
+    def getX(self): return self.x
+    def getY(self): return self.y
+    def offset(self, dx, dy): return Location(self.x + dx, self.y + dy)
+    def __repr__(self): return "Location(%d, %d)" % (self.x, self.y)
+
+class Pattern(object):
+    def __init__(self, image, _sim=None, _off=(0, 0)):
+        if isinstance(image, Pattern):
+            _sim, _off, image = image._sim, image._off, image._img
+        self._img = image; self._sim = _sim; self._off = _off
+    def similar(self, value):
+        if not 0 < value <= 1:
+            raise ValueError("similar() は 0 より大きく 1 以下で指定してください")
+        return Pattern(self._img, value, self._off)
+    def exact(self): return self.similar(0.99)
+    def targetOffset(self, dx, dy=None):
+        if dy is None: dx, dy = dx.x, dx.y
+        return Pattern(self._img, self._sim, (int(dx), int(dy)))
+    def getFilename(self): return self._img
+    def getTargetOffset(self): return Location(*self._off)
+    def __repr__(self):
+        s = 'Pattern("%s")' % self._img
+        if self._sim is not None: s += ".similar(%s)" % self._sim
+        if self._off != (0, 0): s += ".targetOffset(%d, %d)" % self._off
+        return s
+
+def _pat(p):
+    if isinstance(p, Pattern): return p
+    if isinstance(p, str): return Pattern(p)
+    raise TypeError('画像は "start.png" か Pattern("start.png") で指定してください: %r' % (p,))
+
+class Region(object):
+    def __init__(self, x, y=None, w=None, h=None):
+        if isinstance(x, Region): x, y, w, h = x.x, x.y, x.w, x.h
+        self.x = int(x); self.y = int(y); self.w = int(w); self.h = int(h)
+    def _r(self): return self.x, self.y, self.w, self.h
+    def getX(self): return self.x
+    def getY(self): return self.y
+    def getW(self): return self.w
+    def getH(self): return self.h
+    def getCenter(self): return Location(self.x + self.w // 2, self.y + self.h // 2)
+    def getTarget(self): return self.getCenter()
+    def __repr__(self): return "%s(%d, %d, %d, %d)" % (self.__class__.__name__, self.x, self.y, self.w, self.h)
+
+    # --- 範囲をずらす ---
+    def offset(self, dx, dy): return Region(self.x + dx, self.y + dy, self.w, self.h)
+    def grow(self, n=50): return Region(self.x - n, self.y - n, self.w + n * 2, self.h + n * 2)
+    nearby = grow
+    def right(self, n): return Region(self.x + self.w, self.y, n, self.h)
+    def left(self, n): return Region(self.x - n, self.y, n, self.h)
+    def above(self, n): return Region(self.x, self.y - n, self.w, n)
+    def below(self, n): return Region(self.x, self.y + self.h, self.w, n)
+
+    # --- 探す ---
+    def _search(self, p, timeout):
+        p = _pat(p)
+        sim = Settings.MinSimilarity if p._sim is None else p._sim
+        x, y, w, h = self._r()
+        hits = _h.Search(p._img, sim, x, y, w, h, float(timeout))
+        return [Match(m, p) for m in hits]
+    def _fail(self, p, timeout):
+        p = _pat(p)
+        need = Settings.MinSimilarity if p._sim is None else p._sim
+        near = _h.Nearest(p._img, *self._r())
+        raise FindFailed("%s が %g 秒以内に見つかりません（一番近い候補 %.2f / 必要 %.2f）" % (p._img, timeout, near, need))
+    def exists(self, p, timeout=None):
+        if timeout is None: timeout = Settings.AutoWaitTimeout
+        ms = self._search(p, timeout)
+        if not ms: return None
+        if len(ms) > 1:
+            _h.Log("[注意] %s の候補が %d か所あります。一番近いもの（%.3f）を使います。" % (_pat(p)._img, len(ms), ms[0].score))
+        return ms[0]
+    def wait(self, p, timeout=None):
+        if isinstance(p, (int, float)):
+            _h.Sleep(float(p)); return None
+        if timeout is None: timeout = Settings.AutoWaitTimeout
+        m = self.exists(p, timeout)
+        if m is None: self._fail(p, timeout)
+        return m
+    def find(self, p): return self.wait(p)
+    def findAll(self, p):
+        ms = self._search(p, Settings.AutoWaitTimeout)
+        if not ms: self._fail(p, Settings.AutoWaitTimeout)
+        return iter(ms)
+    def findAllList(self, p): return self._search(p, 0)
+    def waitVanish(self, p, timeout=None):
+        if timeout is None: timeout = Settings.AutoWaitTimeout
+        import time
+        end = time.time() + timeout
+        while self._search(p, 0):
+            if time.time() >= end: return False
+            _h.Sleep(0.1)
+        return True
+
+    # --- 操作 ---
+    def _point(self, t):
+        if t is None:
+            raise FindFailed("操作する相手がありません（None）。exists() の結果を確かめてください。")
+        if isinstance(t, (str, Pattern)): t = self.wait(t)
+        if isinstance(t, Region): t = t.getTarget()
+        if not isinstance(t, Location): raise TypeError("ここには画像・Match・Region・Location を指定してください: %r" % (t,))
+        return t
+    def _click(self, args, button, count):
+        t = args[0] if args else self
+        mods = _mods(args[1]) if len(args) > 1 else ""
+        p = self._point(t)
+        _h.Click(p.x, p.y, button, count, mods)
+        return 1
+    def click(self, *a): return self._click(a, "left", 1)
+    def doubleClick(self, *a): return self._click(a, "left", 2)
+    def rightClick(self, *a): return self._click(a, "right", 1)
+    def hover(self, *a):
+        p = self._point(a[0] if a else self); _h.Move(p.x, p.y); return 1
+    mouseMove = hover
+    def dragDrop(self, a, b):
+        a = self._point(a); b = self._point(b); _h.Drag(a.x, a.y, b.x, b.y); return 1
+    def type(self, *a):
+        a = list(a); mods = ""
+        if len(a) == 3 or (len(a) == 2 and _is_mods(a[1])): mods = _mods(a.pop())
+        if len(a) == 2: self.click(a.pop(0))
+        _h.Type(str(a[0]), mods); return 1
+    def paste(self, *a):
+        if len(a) == 2: self.click(a[0])
+        _h.Paste(str(a[-1])); return 1
+    def highlight(self, sec=1):
+        _h.Highlight(self.x, self.y, self.w, self.h, float(sec)); return self
+    def text(self): return OCR.readText(self)
+
+class Match(Region):
+    def __init__(self, hit, pattern):
+        Region.__init__(self, hit.X, hit.Y, hit.W, hit.H)
+        self.score = hit.Score; self._p = pattern
+    def getScore(self): return self.score
+    def getTarget(self):
+        dx, dy = self._p._off
+        return self.getCenter().offset(dx, dy)
+    def __repr__(self): return "Match(%d, %d, %d, %d) score=%.3f" % (self.x, self.y, self.w, self.h, self.score)
+
+class Screen(Region):
+    def __init__(self, n=0):
+        if not 0 <= n < _h.ScreenCount: raise ValueError("モニター %d はありません（0～%d）" % (n, _h.ScreenCount - 1))
+        Region.__init__(self, *_h.ScreenRect(n))
+    @staticmethod
+    def getNumberScreens(): return _h.ScreenCount
+
+class OCR(object):
+    @staticmethod
+    def readText(r):
+        raise NotImplementedError("OCRはまだ未対応です（今後の版で追加予定）")
+
+# --- Region を付けずに書いたときは、全モニターが対象 ---
+def _all(): return Region(*_h.ScreenRect(-1))
+def find(p): return _all().find(p)
+def findAll(p): return _all().findAll(p)
+def wait(p, timeout=None): return _all().wait(p, timeout)
+def exists(p, timeout=None): return _all().exists(p, timeout)
+def waitVanish(p, timeout=None): return _all().waitVanish(p, timeout)
+def click(t, *a): return _all().click(t, *a)
+def doubleClick(t, *a): return _all().doubleClick(t, *a)
+def rightClick(t, *a): return _all().rightClick(t, *a)
+def hover(t): return _all().hover(t)
+def mouseMove(t): return _all().hover(t)
+def dragDrop(a, b): return _all().dragDrop(a, b)
+def paste(*a): return _all().paste(*a)
+def keyDown(k): _h.KeyDown(k)
+def keyUp(k): _h.KeyUp(k)
+def exit(code=0): raise SystemExit(code)
+def sleep(sec): _h.Sleep(float(sec))
+def popup(msg, title="オートマ"): _h.Popup(str(msg), title)
+def type(*a): return _all().type(*a)
