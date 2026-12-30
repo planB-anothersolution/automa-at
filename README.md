@@ -1,4 +1,4 @@
-# オートマ（automa-at） v0.1.0
+# オートマ（automa-at） v0.2.0
 
 画面の画像を見つけて、代わりに押す。略してエイティー（AT）。自動操作アプリ（C# / .NET Framework 4.8）。
 Python・Java・Visual Studioは不要です。
@@ -9,12 +9,19 @@ Python・Java・Visual Studioは不要です。
 2. `build.bat` をダブルクリック（Windows標準の csc.exe でビルド）
 3. `bin\automa-at.exe` を起動し、「自己診断」を押す
 4. 「開く」で `○○.at` フォルダの中の `.py` を選ぶ
-5. 「● 画像を撮る」で必要な画像を採取し、「▶ 実行」
+5. コードの中の `[撮る]○○.png` をクリックして画像を採取し、「▶ 実行」
 
 実行中に止めるには **Shift+Alt+C**。
 
 コマンドから: `bin\automa-atc.exe -r C:\path\01_click_wait.at`
 終了コード: 0=正常 / 1=失敗 / 2=使い方の誤り / 3=中断。`exit(n)` の値はそのまま返します。
+
+## 画像の編集
+
+- コードの中の画像をクリックすると、押す位置と一致のきびしさを変えられる
+- 「今の画面で試す」で、実際の画面で何か所見つかるかと、押す位置の周りを確認できる
+- 変更は `.similar(0.85).targetOffset(10, 0)` としてコードに書き戻る（ファイルの中身は普通のPython）
+- 「画像表示」を切ると、すべて文字で表示する
 
 ## 使える命令
 
@@ -44,5 +51,8 @@ Python・Java・Visual Studioは不要です。
 | `src/at.py` | 操作の命令 |
 | `src/Runner.cs` | スクリプトの実行とエラー表示 |
 | `src/MainForm.cs` | 画面 |
+| `src/CodeEditor.cs` | 画像入りのコードエディタ |
+| `src/PatternDialog.cs` | 押す位置の編集画面 |
+| `src/PatternExpr.cs` | 編集結果をコードに書き戻す |
 | `src/SelfTest.cs` | 自己診断 |
 | `bin/` | IronPython 3.4.2 公式配布物のDLLと標準ライブラリ（ライセンス同梱。未使用の `wininst-*.exe` 7個のみ除外） |
