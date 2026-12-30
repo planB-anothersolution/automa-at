@@ -1,4 +1,4 @@
-# オートマ（automa-at） v0.2.0
+# オートマ（automa-at） v0.3.0
 
 画面の画像を見つけて、代わりに押す。略してエイティー（AT）。自動操作アプリ（C# / .NET Framework 4.8）。
 Python・Java・Visual Studioは不要です。
@@ -23,13 +23,21 @@ Python・Java・Visual Studioは不要です。
 - 変更は `.similar(0.85).targetOffset(10, 0)` としてコードに書き戻る（ファイルの中身は普通のPython）
 - 「画像表示」を切ると、すべて文字で表示する
 
+## 記録
+
+- 「◉ 記録」を押して、いつもどおりクリックすると、目印の画像とコードが自動でできる
+- 記録できるもの: クリック、ダブルクリック、右クリック、ドラッグ、ホイール
+- 文字と Enter / Tab / Esc は、右下のパネルから入れる。キーボードの監視はしていない
+- 入れた文字はコードにそのまま残るので、パスワードは入れないこと
+- 「■ 記録を終わる」か Shift+Alt+C で終了し、カーソルのある行の次に書き込まれる
+
 ## 使える命令
 
 - 探す: `find` `findAll` `exists` `wait` `waitVanish`
-- 操作: `click` `doubleClick` `rightClick` `hover` `dragDrop` `type` `paste` `keyDown` `keyUp`
+- 操作: `click` `doubleClick` `rightClick` `hover` `dragDrop` `wheel` `type` `paste` `keyDown` `keyUp`
 - 画像の条件: `Pattern("a.png").similar(0.85).targetOffset(10, 0)`
 - 範囲: `Region(x,y,w,h)` `Screen(0)`、`.right(n)` `.left(n)` `.above(n)` `.below(n)` `.nearby(n)`
-- その他: `highlight` `getScore` `popup` `sleep` `exit` `Settings.MinSimilarity`
+- その他: `highlight` `getScore` `popup` `sleep` `exit` `Settings.MinSimilarity` `setAutoWaitTimeout(秒)`
 
 文法は IronPython 3.4（Python 3.4相当＋f-string）。`json` などの標準ライブラリも使えます。
 
@@ -38,7 +46,7 @@ Python・Java・Visual Studioは不要です。
 - `Region` を付けない検索は、主モニターだけでなく全モニターが対象
 - 点数には色の差も含む（形が同じで色違いのボタンを区別するため）。ほかのツールと同じ値にはならない
 - 無地の画像はエラーにする
-- OCR、記録モード、UI Automation、CDPは未対応
+- OCR、UI Automation、CDPは未対応
 - `paste` はクリップボードの内容を上書きする
 
 ## 構成
@@ -53,6 +61,8 @@ Python・Java・Visual Studioは不要です。
 | `src/MainForm.cs` | 画面 |
 | `src/CodeEditor.cs` | 画像入りのコードエディタ |
 | `src/PatternDialog.cs` | 押す位置の編集画面 |
+| `src/Recorder.cs` | 操作の記録と、記録中のパネル |
+| `src/Cropper.cs` | クリックした場所の目印を自動で切り抜く |
 | `src/PatternExpr.cs` | 編集結果をコードに書き戻す |
 | `src/SelfTest.cs` | 自己診断 |
 | `bin/` | IronPython 3.4.2 公式配布物のDLLと標準ライブラリ（ライセンス同梱。未使用の `wininst-*.exe` 7個のみ除外） |
