@@ -140,6 +140,17 @@ namespace AutomaAt
         }
 
         /// <summary>相手が固まっていても待ちすぎないように、時間を区切って尋ねる</summary>
+        /// <summary>その場所の部品が公開している文字。入力欄なら中身、それ以外は名前</summary>
+        public static string ValueAt(int x, int y)
+        {
+            try
+            {
+                AutomationElement e = AutomationElement.FromPoint(new System.Windows.Point(x, y)); object o; if (e == null) return null;
+                if (e.TryGetCurrentPattern(ValuePattern.Pattern, out o)) return ((ValuePattern)o).Current.Value ?? "";
+                return string.IsNullOrEmpty(e.Current.Name) ? null : e.Current.Name;
+            }
+            catch (Exception) { return null; }
+        }
         public static UiaItem AtWithin(int x, int y, int ms)
         {
             UiaItem r = null; Thread t = new Thread(delegate() { r = FromPoint(x, y); }); t.IsBackground = true; t.SetApartmentState(ApartmentState.MTA); t.Start();

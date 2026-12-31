@@ -227,34 +227,33 @@ namespace AutomaAt
     }
 
     /// <summary>記録中に右下へ出しておく小さな操作パネル</summary>
-    internal sealed class RecordPanel : Form
+    internal sealed class RecordPanel : Sheet
     {
-        readonly Recorder rec; readonly Label count = new Label(), last = new Label(), web = new Label(); readonly PictureBox pic = new PictureBox(); readonly TextBox text = new TextBox();
+        readonly Recorder rec; readonly Label count, last, web; readonly Shot pic = new Shot(); readonly TextBox text;
         readonly System.Windows.Forms.Timer watch = new System.Windows.Forms.Timer(); readonly Native.StopKey stop; IntPtr target; Rectangle area; int shown = -1; string error;
         public Recorder Recorder { get { return rec; } }
 
-        public RecordPanel(string dir, Font font)
+        /// <summary>直前の操作の目印。未接続などの印も角丸で描く</summary>
+        sealed class Shot : Skin { Image im; public Image Image { get { return im; } set { im = value; Invalidate(); } } protected override void OnPaint(PaintEventArgs e) { Ui.Box(e.Graphics, ClientRectangle, Ui.S(10), Ui.Back, Color.Transparent, 0); Bitmap b = im as Bitmap; if (b != null) Gallery.Fit(e.Graphics, b, Rectangle.Inflate(ClientRectangle, -Ui.S(6), -Ui.S(6))); else Ui.Icon(e.Graphics, "target", (Width - Ui.S(22)) / 2f, (Height - Ui.S(22)) / 2f, Ui.S(22), Ui.Faint); } }
+
+        public RecordPanel(string dir) : base("記録中 - オートマ", 360, 318)
         {
-            Font = font; Text = "記録中 - オートマ"; AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi; ClientSize = new Size(340, 272);
-            FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = MinimizeBox = false; TopMost = true; StartPosition = FormStartPosition.Manual;
-            count.SetBounds(12, 10, 220, 22); count.Text = "● 記録中： 0 件"; count.ForeColor = Color.Firebrick;
-            pic.SetBounds(12, 36, 96, 48); pic.SizeMode = PictureBoxSizeMode.Zoom; pic.BackColor = Color.White; pic.BorderStyle = BorderStyle.FixedSingle;
-            last.SetBounds(116, 36, 212, 50); last.Text = "いつもどおりクリックしてください。";
-            Label l = new Label(); l.Text = "文字の入力（パスワードは入れないこと）"; l.SetBounds(12, 94, 320, 20); l.ForeColor = Color.DimGray;
-            text.SetBounds(12, 116, 226, 26);
-            Button put = Btn("入力", 244, 114, 84); put.Click += delegate { if (text.Text.Length > 0) { string s = text.Text; if (Send(s, false)) text.Clear(); } };
-            Button en = Btn("Enter", 12, 150, 74), tab = Btn("Tab", 92, 150, 74), esc = Btn("Esc", 172, 150, 74);
+            TopMost = true; StartPosition = FormStartPosition.Manual; int m = Ui.S(16), w = ClientSize.Width - m * 2;
+            count = Say("●  記録中： 0 件", m, Ui.S(12), w, Ui.Red); count.Font = Ui.Bold; count.Height = Ui.S(24);
+            pic.SetBounds(m, Ui.S(42), Ui.S(104), Ui.S(58)); last = Say("いつもどおりクリックしてください。", m + Ui.S(114), Ui.S(42), w - Ui.S(114), Ui.Ink); last.Height = Ui.S(58); last.AutoEllipsis = true;
+            Say("文字の入力（パスワードは入れないこと）", m, Ui.S(110), w, Ui.Sub);
+            Pill put = new Pill("入力", null, Look.Tonal, Ui.Blue); put.Location = new Point(m + w - put.Width, Ui.S(137)); Field f = new Field("", false); text = f.Box; f.SetBounds(m, Ui.S(136), w - put.Width - Ui.S(8), Ui.S(36));
+            put.Click += delegate { if (text.Text.Length > 0) { string s = text.Text; if (Send(s, false)) text.Clear(); } };
+            Pill en = new Pill("Enter", Look.Line), tab = new Pill("Tab", Look.Line), esc = new Pill("Esc", Look.Line); int x = m; foreach (Pill p in new Pill[] { en, tab, esc }) { p.Location = new Point(x, Ui.S(180)); x += p.Width + Ui.S(8); }
             en.Click += delegate { Send("\n", true); }; tab.Click += delegate { Send("\t", true); }; esc.Click += delegate { Send("\u001b", true); };
-            web.SetBounds(12, 190, 226, 22); web.ForeColor = Color.DimGray; web.Text = "専用Chrome：未接続"; Button go = Btn("開く", 244, 186, 84); go.Click += delegate { Link(true); };
-            Button un = Btn("1つ取り消す", 12, 230, 110); un.Click += delegate { rec.UndoLast(); };
-            Button end = Btn("■ 記録を終わる", 188, 230, 140); end.Click += delegate { Close(); };
-            Controls.AddRange(new Control[] { count, pic, last, l, text, put, en, tab, esc, web, go, un, end }); AcceptButton = put;
+            Pill go = new Pill("開く", "web", Look.Plain, Ui.Blue); go.Location = new Point(m + w - go.Width, Ui.S(222)); go.Click += delegate { Link(true); }; web = Say("専用Chrome：未接続", m, Ui.S(230), w - go.Width - Ui.S(8), Ui.Sub);
+            Pill un = new Pill("取り消す", "undo", Look.Plain, Ui.Blue), end = new Pill("記録を終わる", "stop", Look.Fill, Ui.Red); un.Click += delegate { rec.UndoLast(); }; end.Click += delegate { Close(); };
+            Controls.AddRange(new Control[] { pic, f, put, en, tab, esc, go }); Foot(new Pill[] { un }, new Pill[] { end }); un.Left = Ui.S(8); end.Left = m + w - end.Width; AcceptButton = put; ActiveControl = text;
             Rectangle wa = Screen.PrimaryScreen.WorkingArea; Location = new Point(wa.Right - Width - 12, wa.Bottom - Height - 12);
             rec = new Recorder(dir, delegate { return area; }, delegate { if (IsHandleCreated) try { BeginInvoke(new Action(Fresh)); } catch (InvalidOperationException) { } });
             stop = new Native.StopKey(delegate { try { BeginInvoke(new Action(Close)); } catch (InvalidOperationException) { } });
-            watch.Interval = 100; watch.Tick += delegate { IntPtr w = Native.Foreground(); if (w != IntPtr.Zero && !Native.IsMine(w)) target = w; }; watch.Start();
+            watch.Interval = 100; watch.Tick += delegate { IntPtr h = Native.Foreground(); if (h != IntPtr.Zero && !Native.IsMine(h)) target = h; }; watch.Start();
         }
-        Button Btn(string t, int x, int y, int w) { Button b = new Button(); b.Text = t; b.SetBounds(x, y, w, 30); return b; }
         /// <summary>専用Chromeにつなぐ。時間がかかるので裏で行う</summary>
         void Link(bool launch)
         {
@@ -262,7 +261,7 @@ namespace AutomaAt
             Thread t = new Thread(delegate()
             {
                 string e = null; try { rec.UseChrome(launch); } catch (Exception x) { e = x.Message; }
-                try { BeginInvoke(new Action(delegate { web.Text = rec.Browser ? "専用Chrome：接続中" : "専用Chrome：未接続"; web.ForeColor = rec.Browser ? Color.SeaGreen : Color.DimGray; if (e != null) last.Text = e; })); } catch (InvalidOperationException) { }
+                try { BeginInvoke(new Action(delegate { web.Text = rec.Browser ? "専用Chrome：接続中" : "専用Chrome：未接続"; web.ForeColor = rec.Browser ? Ui.Green : Ui.Sub; if (e != null) last.Text = e; })); } catch (InvalidOperationException) { }
             });
             t.IsBackground = true; t.Start();
         }
@@ -271,7 +270,7 @@ namespace AutomaAt
         {
             base.OnShown(e); Rectangle wa = Screen.PrimaryScreen.WorkingArea; Location = new Point(wa.Right - Width - 12, wa.Bottom - Height - 12); area = Bounds;
             Native.HideFromCapture(Handle); Link(false);
-            if (!rec.HookOk) { last.Text = "マウスの操作を読み取れません。セキュリティ設定で禁止されている可能性があります。"; last.ForeColor = Color.Firebrick; }
+            if (!rec.HookOk) { last.Text = "マウスの操作を読み取れません。セキュリティ設定で禁止されている可能性があります。"; last.ForeColor = Ui.Red; }
         }
         protected override void OnMove(EventArgs e) { base.OnMove(e); area = Bounds; }
 
@@ -302,7 +301,7 @@ namespace AutomaAt
             if (IsDisposed) return;
             lock (rec.Steps)
             {
-                int n = rec.Steps.Count; count.Text = "● 記録中： " + n + " 件";
+                int n = rec.Steps.Count; count.Text = "●  記録中： " + n + " 件";
                 if (rec.LastError != error) { error = rec.LastError; last.Text = error; shown = n; return; }
                 if (n == shown && n > 0) return; shown = n; Recorder.Step s = n > 0 ? rec.Steps[n - 1] : null;
                 pic.Image = s == null ? null : s.Thumb; last.Text = s == null ? "いつもどおりクリックしてください。" : s.Code;

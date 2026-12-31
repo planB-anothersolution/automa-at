@@ -135,6 +135,17 @@ namespace AutomaAt
         }
 
         public static int DoubleClickMs() { return (int)GetDoubleClickTime(); }
+        delegate bool EnumProc(IntPtr h, IntPtr l);
+        [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc p, IntPtr l);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+        [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+        /// <summary>見えている窓と、その題名</summary>
+        public static List<KeyValuePair<IntPtr, string>> Windows()
+        {
+            List<KeyValuePair<IntPtr, string>> r = new List<KeyValuePair<IntPtr, string>>();
+            EnumWindows(delegate(IntPtr h, IntPtr l) { if (IsWindowVisible(h)) { System.Text.StringBuilder s = new System.Text.StringBuilder(300); GetWindowTextW(h, s, 300); if (s.Length > 0) r.Add(new KeyValuePair<IntPtr, string>(h, s.ToString())); } return true; }, IntPtr.Zero); return r;
+        }
+        public static void Close(IntPtr h) { PostMessageW(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
         public static IntPtr Foreground() { return GetForegroundWindow(); }
         public static void SetForeground(IntPtr h) { SetForegroundWindow(h); }
         public static bool IsMine(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p == (uint)System.Diagnostics.Process.GetCurrentProcess().Id; }
@@ -255,6 +266,6 @@ namespace AutomaAt
 
     /// <summary>利用者にそのまま見せてよいエラー</summary>
     public class ScriptError : Exception { public ScriptError(string m) : base(m) { } }
-    /// <summary>緊急停止</summary>
-    public class StopException : Exception { public StopException() : base("停止しました") { } }
+    /// <summary>緊急停止。スクリプトの except Exception に飲み込まれないよう、Ctrl+Cと同じ種類の中断にする</summary>
+    public class StopException : Microsoft.Scripting.KeyboardInterruptException { public StopException() : base("停止しました") { } }
 }

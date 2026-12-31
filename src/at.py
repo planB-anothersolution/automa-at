@@ -215,7 +215,7 @@ class Region(object):
         if isinstance(self, Match) and self.by == "dom": _h.DomMark(self._hit, float(sec))
         else: _h.Highlight(self.x, self.y, self.w, self.h, float(sec))
         return self
-    def text(self): return OCR.readText(self)
+    def text(self): return getText(self)
 
 class Match(Region):
     def __init__(self, hit, pattern, clued=False):
@@ -261,6 +261,112 @@ def paste(*a): return _all().paste(*a)
 def keyDown(k): _h.KeyDown(k)
 def keyUp(k): _h.KeyUp(k)
 def exit(code=0): raise SystemExit(code)
+
+# --- 知らせる・止める ---
+class Failed(Exception): pass
+def log(*a): print(*a)
+def stop(reason=""):
+    """理由をログに書いて中断する（終了コード3）"""
+    _h.Log("[中断] " + str(reason)); raise SystemExit(3)
+def fail(reason=""): raise Failed(str(reason))
+def confirm(msg, title="確認"): return _h.Confirm(str(msg), title)
+def ask(msg, default="", secret=False):
+    """文字を入れてもらう。キャンセルされたら、そこで中断する"""
+    r = _h.AskText(str(msg), str(default), bool(secret))
+    if r is None: stop("入力がキャンセルされました")
+    return r
+def choose(msg, items):
+    """1つ選んでもらう。キャンセルされたら、そこで中断する"""
+    from System import Array, String
+    items = list(items); n = _h.Choose(str(msg), Array[String]([str(i) for i in items]))
+    if n < 0: stop("選択がキャンセルされました")
+    return items[n]
+def runAt(name):
+    """となりの別の .at を動かす"""
+    n = _h.RunAt(str(name))
+    if n == 3: raise SystemExit(3)
+    if n: fail("%s が失敗しました" % name)
+
+# --- 文字とデータ ---
+def getText(t):
+    """目印の場所の文字を取り出す"""
+    m = _all().wait(t) if isinstance(t, (str, Pattern)) else t
+    if isinstance(m, Match) and m.by == "dom": return _h.DomText(m._hit)
+    p = _all()._point(m); return _h.PartText(p.x, p.y)
+def runJs(code):
+    import json
+    return json.loads(_h.Js(str(code)))
+def pageText(): return runJs("document.body ? document.body.innerText : ''")
+def pageUrl(): return runJs("location.href")
+def readText(file): return _h.ReadText(str(file))
+def writeText(file, text, append=False): _h.WriteText(str(file), str(text) + ("\n" if append else ""), bool(append), False)
+def writeJson(file, data):
+    import json
+    _h.WriteText(str(file), json.dumps(data, ensure_ascii=False, indent=2), False, False)
+def readJson(file):
+    import json
+    return json.loads(_h.ReadText(str(file)))
+def _cells(text):
+    """CSVを、行の一覧にする（"" で囲んだ中の改行やカンマにも対応）"""
+    rows = []; row = []; cell = []; q = False; i = 0; n = len(text); used = False
+    while i < n:
+        c = text[i]
+        if q:
+            if c == '"':
+                if i + 1 < n and text[i + 1] == '"': cell.append('"'); i += 1
+                else: q = False
+            else: cell.append(c)
+        elif c == '"': q = True; used = True
+        elif c == ",": row.append("".join(cell)); cell = []; used = True
+        elif c == "\n":
+            if used or cell: row.append("".join(cell)); rows.append(row)
+            row = []; cell = []; used = False
+        else: cell.append(c)
+        i += 1
+    if used or cell: row.append("".join(cell)); rows.append(row)
+    return rows
+def readCsv(file):
+    """1行目を列名として読み、{列名: 値} の一覧で返す"""
+    rows = _cells(_h.ReadText(str(file)))
+    if not rows: return []
+    head = [h.strip() for h in rows[0]]
+    return [dict(zip(head, r + [""] * (len(head) - len(r)))) for r in rows[1:]]
+def _line(cells):
+    out = []
+    for c in cells:
+        s = "" if c is None else str(c)
+        if any(x in s for x in ',"\n\r'): s = '"' + s.replace('"', '""') + '"'
+        out.append(s)
+    return ",".join(out) + "\n"
+def appendCsv(file, columns, values=None):
+    """1行足す。なければ列名つきで作る。あれば、そのファイルの列の順に合わせる
+    appendCsv("結果.csv", ["日時", "結果"], [now(), "OK"]) または appendCsv("結果.csv", {"日時": now(), "結果": "OK"})"""
+    file = str(file); head = None
+    if values is None: row = dict(columns); names = list(row.keys())
+    else:
+        names = [str(c) for c in columns]; values = list(values)
+        if len(names) != len(values): raise ValueError("列名が %d 個、値が %d 個です。数をそろえてください" % (len(names), len(values)))
+        row = dict(zip(names, values))
+    if _h.FileExists(file):
+        old = _cells(_h.ReadText(file)); head = old[0] if old else None
+    if head is None: _h.WriteText(file, _line(names) + _line([row[k] for k in names]), False, True); return
+    extra = [k for k in names if k not in head]
+    if extra: raise ValueError("%s に列「%s」がありません。今ある列: %s" % (file, "、".join(extra), "、".join(head)))
+    _h.WriteText(file, _line([row.get(k, "") for k in head]), True, True)
+def getClipboard(): return _h.GetClip()
+def setClipboard(text): _h.SetClip(str(text))
+def now(form="%Y/%m/%d %H:%M:%S"):
+    import datetime
+    return datetime.datetime.now().strftime(form)
+def screenshot(file, region=None):
+    r = (region.x, region.y, region.w, region.h) if region is not None else (0, 0, 0, 0)
+    return _h.Screenshot(str(file), *r)
+
+# --- アプリと窓 ---
+def openApp(path, args=""): _h.OpenApp(str(path), str(args))
+def focusWindow(title, timeout=10): _h.FocusWindow(str(title), float(timeout))
+def windowExists(title, timeout=0): return _h.WindowExists(str(title), float(timeout))
+def closeWindow(title): _h.CloseWindow(str(title))
 def select(p, text): return _all().select(p, text)
 def openChrome(url): _h.OpenChrome(str(url))
 def sleep(sec): _h.Sleep(float(sec))

@@ -11,17 +11,18 @@ using System.Windows.Forms;
 namespace AutomaAt
 {
     /// <summary>Python側（at.py）から呼ばれる操作の本体</summary>
-    public sealed class Host
+    public sealed partial class Host
     {
         readonly string dir; readonly Action<string> log;
-        volatile bool stop;
+        volatile bool stop, frozen;
+        internal void Freeze() { frozen = true; }
         readonly Dictionary<string, KeyValuePair<DateTime, Pixels>> cache = new Dictionary<string, KeyValuePair<DateTime, Pixels>>();
 
         public Host(string bundleDir, Action<string> logger) { dir = bundleDir; log = logger; }
 
         public void RequestStop() { stop = true; }
         public bool Stopping { get { return stop; } }
-        public void Check() { if (stop) throw new StopException(); }
+        public void Check() { while (frozen) Thread.Sleep(500); if (stop) throw new StopException(); if (parent != null) parent.Check(); }
         /// <summary>オートマ自身の窓にだけ、入力もクリックもする（自己診断用）</summary>
         internal bool OnlyMine;
         void Guard() { if (OnlyMine && !Native.IsMine(Native.Foreground())) throw new ScriptError("別の窓（" + Native.Front() + "）が手前にあるため、入力せずに止めました。"); }
@@ -192,6 +193,10 @@ namespace AutomaAt
         public void OpenChrome(string url)
         {
             Cdp c = Cdp.Get(true); c.Open(url, Check); dom = true;
+            RaiseChrome(c);
+        }
+        public static void RaiseChrome(Cdp c)
+        {
             foreach (Process p in Process.GetProcesses()) using (p) { try { if (p.Id == c.ProcessId && p.MainWindowHandle != IntPtr.Zero) Native.Raise(p.MainWindowHandle); } catch (InvalidOperationException) { } }
         }
 
@@ -278,7 +283,7 @@ namespace AutomaAt
             }
             Application.DoEvents(); Thread.Sleep(60); // 枠が消えてから次の検索へ
         }
-        public void Popup(string msg, string title) { Check(); MessageBox.Show(msg, title, MessageBoxButtons.OK, MessageBoxIcon.Information); }
+        public void Popup(string msg, string title) { Check(); Ui.Tell(null, msg, title, false); }
         public void Log(string s) { log(s); }
 
         /// <summary>クリックを邪魔しない赤枠</summary>
@@ -288,7 +293,7 @@ namespace AutomaAt
             {
                 AutoScaleMode = AutoScaleMode.None; FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false;
                 TopMost = true; StartPosition = FormStartPosition.Manual; r.Inflate(4, 4); Bounds = r;
-                BackColor = Color.Red;
+                BackColor = Ui.Red4;
                 Region rg = new Region(new Rectangle(0, 0, r.Width, r.Height));
                 rg.Exclude(new Rectangle(4, 4, r.Width - 8, r.Height - 8)); Region = rg;
             }

@@ -291,6 +291,15 @@ namespace AutomaAt
         }
         public void Insert(string text) { Page r = Root(Last); if (r == null) throw new ScriptError("入力先のタブが閉じられました。"); Call(r.Session, "Input.insertText", new JObj().Set("text", text)); }
 
+        public string Text(Found f) { return On(f, "function(){const t=this.localName;return t==='input'&&(this.type==='checkbox'||this.type==='radio')?(this.checked?'on':'off'):t==='select'?(this.selectedOptions[0]?this.selectedOptions[0].text.trim():''):'value' in this&&(t==='input'||t==='textarea')?this.value:(this.innerText||this.textContent||'').trim()}"); }
+        /// <summary>今のページで式を動かし、結果をJSONの文字列で返す</summary>
+        public string Js(string code)
+        {
+            Page p = Last == null ? null : Root(Last); if (p == null) throw new ScriptError("どのページか決まりません。先に openChrome( ) で開いてください。");
+            JObj r = Call(p.Session, "Runtime.evaluate", new JObj().Set("expression", code).Set("returnByValue", true).Set("awaitPromise", true).Set("replMode", true)), x = r.Obj("exceptionDetails");
+            if (x != null) { JObj ex = x.Obj("exception"); throw new CdpError(ex != null && ex.Str("description").Length > 0 ? ex.Str("description").Split('\n')[0] : x.Str("text")); }
+            JObj v = r.Obj("result"); return v != null && v.ContainsKey("value") ? Json.Write(v["value"], -1) : "null";
+        }
         public string Title() { return Call(Root(Last).Session, "Runtime.evaluate", new JObj().Set("expression", "document.title").Set("returnByValue", true)).Obj("result").Str("value"); }
         public void Blank() { Call(Root(Last).Session, "Page.navigate", new JObj().Set("url", "about:blank")); }
 

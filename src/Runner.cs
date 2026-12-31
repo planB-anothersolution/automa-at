@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using IronPython.Hosting;
 using IronPython.Runtime.Exceptions;
 using Microsoft.Scripting;
@@ -26,7 +27,9 @@ namespace AutomaAt
             host = new Host(Path.GetDirectoryName(script), logger);
         }
         internal bool OnlyMine { set { host.OnlyMine = value; } }
-        public void Stop() { host.RequestStop(); }
+        internal void Under(Host p) { host.Under(p); }
+        volatile int since; // 停止キーが押された時刻
+        public void Stop() { if (since == 0) since = Environment.TickCount | 1; host.RequestStop(); }
 
         /// <summary>フォルダでも .py でも受け取る</summary>
         public static string ResolveScript(string p)
@@ -50,7 +53,31 @@ namespace AutomaAt
             using (StreamReader r = new StreamReader(s, Encoding.UTF8)) return r.ReadToEnd();
         }
 
+        /// <summary>
+        /// 別の流れで実行する。「except:」で中断まで飲み込むスクリプトでも、停止キーの3秒後には
+        /// それ以上何も操作できないように凍らせて、必ず戻る。
+        /// </summary>
         public RunResult Run()
+        {
+            if (host.Nested) return Core();
+            using (Native.StopKey key = new Native.StopKey(Stop)) // 切り離したときも、必ず登録を外す
+            {
+                if (!key.Registered) log("[注意] 停止キー Shift+Alt+C を登録できませんでした（他のアプリが使用中）。");
+                return Apart();
+            }
+        }
+        RunResult Apart()
+        {
+            RunResult r = null; Exception bad = null;
+            Thread t = new Thread(delegate() { try { r = Core(); } catch (Exception e) { bad = e; } }); t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start();
+            while (!t.Join(50))
+            {
+                if (since == 0 || unchecked(Environment.TickCount - since) < 3000) continue; host.Freeze();
+                if (t.Join(500)) break; log("[停止] 停止キーで中断しました。スクリプトが中断を受け付けなかったため、操作を止めて切り離しました。"); RunResult x = new RunResult(); x.Outcome = Outcome.Stopped; x.ExitCode = 3; return x;
+            }
+            if (bad != null) throw bad is ScriptError ? new ScriptError(bad.Message) : new Exception(bad.ToString()); return r;
+        }
+        RunResult Core()
         {
             RunResult res = new RunResult();
             ScriptEngine py = Python.CreateEngine();
@@ -63,9 +90,7 @@ namespace AutomaAt
             py.SetSearchPaths(paths);
             try
             {
-                using (Native.StopKey key = new Native.StopKey(Stop))
                 {
-                    if (!key.Registered) log("[注意] 停止キー Shift+Alt+C を登録できませんでした（他のアプリが使用中）。");
                     // 名前に < > を使うと、Windowsではパスとして扱われた時点でエラーになる
                     string shim = Path.Combine(app, "at_builtin.py");
                     ScriptScope mod = Python.CreateModule(py, "at", shim);
@@ -87,11 +112,11 @@ namespace AutomaAt
             {
                 object other; res.ExitCode = e.GetExitCode(out other);
                 if (other != null) log(other.ToString());
-                res.Outcome = res.ExitCode == 0 ? Outcome.Ok : Outcome.Failed;
+                res.Outcome = res.ExitCode == 0 ? Outcome.Ok : res.ExitCode == 3 ? Outcome.Stopped : Outcome.Failed;
             }
             catch (Exception e)
             {
-                if (host.Stopping) { res.Outcome = Outcome.Stopped; log("[停止] 停止キーで中断しました。"); }
+                if (host.Stopping || e is StopException) { res.Outcome = Outcome.Stopped; log("[停止] 停止キーで中断しました。"); }
                 else
                 {
                     res.Outcome = Outcome.Failed;
@@ -107,7 +132,10 @@ namespace AutomaAt
                     }
                 }
             }
-            finally { outp.Flush(); outp.FlushLine(); py.Runtime.Shutdown(); }
+            finally
+            {
+                outp.Flush(); outp.FlushLine(); py.Runtime.Shutdown();
+            }
             if (res.ExitCode == 0) res.ExitCode = (int)res.Outcome;
             return res;
         }
