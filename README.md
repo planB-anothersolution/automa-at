@@ -1,4 +1,4 @@
-# オートマ（automa-at） v0.5.0
+# オートマ（automa-at） v0.7.4
 
 画面の画像を見つけて、代わりに押す。略してエイティー（AT）。画像を目印にする自動操作アプリ（C# / .NET Framework 4.8）。
 Python・Java・Visual Studioは不要です。
@@ -23,7 +23,40 @@ Python・Java・Visual Studioは不要です。
 - 変更は `.similar(0.85).targetOffset(10, 0)` としてコードに書き戻る（ファイルの中身は普通のPython）
 - 一覧の画像を右クリックすると名前を変えられる。コードの中の名前も一緒に変わる
 - 「画像の整理」で、使っていない画像をまとめてごみ箱へ移せる
+- `.targetOffset()` などをコードに書かなければ、変更は隣の `○○.json`（手がかりファイル）に保存される
+- 「手がかり」ボタンで、XPath / CSS・部品名を見て、試して、直せる
 - 「画像表示」を切ると、すべて文字で表示する
+
+## 探し方と優先順位
+
+コードの `click("保存.png")` は「どれを押すか」の呼び名。実際の探し方は `保存.json` に入っていて、上から順に試す。
+
+| 順 | 方法 | 使える相手 |
+|---|---|---|
+| 1 | XPath / CSS（CDP） | 専用Chromeのページ |
+| 2 | UI Automation（id → 名前と種類 → 親の名前） | Windowsのアプリ、Chrome |
+| 3 | 画像 | 何でも（最後の手段） |
+
+- どの方法も、**1つに決まったときだけ**使う。決まらなければ次へ進み、最後まで決まらなければ理由を出して止まる
+- 順番は `Settings.Order = "ui,image"` のように変えられる
+- 「3秒待つ」などの指定時間の中で、先の方法に約2.5秒ずつ優先して探す時間を与える
+
+### 強いXPath
+
+記録時に作り、その要素1つだけに当たると確かめたものだけを残す。フルXPathや、idのある親からの長い相対パスは作らない。
+
+- idのある要素そのもの: `//button[@id="save"]`（毎回変わりそうなidは使わない）
+- 文字、ラベル、リンク先: `//button[normalize-space(.)="保存"]`
+- 表の項目名の行の○列目: `//tr[*[normalize-space(.)="会社名"]]/td[2]//input`
+- 表の行見出しと列見出しの交点（列が入れ替わっても同じセルを指す）
+- 一覧の「佐藤」の行の中の「編集」ボタン
+
+### 専用Chrome
+
+- 初回に専用のプロファイル（`%LOCALAPPDATA%\automa-at\chrome-profile`）を作る。普段のChromeとは別
+- 接続は自分のPCの中だけ。ただし専用Chromeを開いている間は、同じPCの他のプログラムからも操作できる状態になるので、使わないときは閉じる
+- `openChrome("https://...")` で開く。クリックや入力は、窓が隠れていても届く
+- ドラッグだけは、UI Automationか画像で行う
 
 ## 記録
 
@@ -32,6 +65,7 @@ Python・Java・Visual Studioは不要です。
 - 目印には、マウスを乗せる前の見た目を使う。再生時に目印の上へマウスが乗っていたら、脇へどけて探し直す
 - 画像の名前は、ボタンやリンクの名前から自動で付ける（分からないときは `rec01.png` のような連番）
 - 文字と Enter / Tab / Esc は、右下のパネルから入れる。キーボードの監視はしていない
+- 記録した画像の名前や手がかりには、画面の文字（氏名など）が入ることがある。公開するときは中身を確かめる
 - 入れた文字はコードにそのまま残るので、パスワードは入れないこと
 - 「■ 記録を終わる」か Shift+Alt+C で終了し、カーソルのある行の次に書き込まれる
 
@@ -39,6 +73,7 @@ Python・Java・Visual Studioは不要です。
 
 - 探す: `find` `findAll` `exists` `wait` `waitVanish`
 - 操作: `click` `doubleClick` `rightClick` `hover` `dragDrop` `wheel` `type` `paste` `keyDown` `keyUp`
+- ブラウザ: `openChrome("https://...")` `select("都道府県.png", "東京")`
 - 画像の条件: `Pattern("a.png").similar(0.85).targetOffset(10, 0)`
 - 範囲: `Region(x,y,w,h)` `Screen(0)`、`.right(n)` `.left(n)` `.above(n)` `.below(n)` `.nearby(n)`
 - その他: `highlight` `getScore` `popup` `sleep` `exit` `Settings.MinSimilarity` `setAutoWaitTimeout(秒)`
@@ -50,7 +85,8 @@ Python・Java・Visual Studioは不要です。
 - `Region` を付けない検索は、主モニターだけでなく全モニターが対象
 - 点数には色の差も含む（形が同じで色違いのボタンを区別するため）
 - 無地の画像はエラーにする
-- OCR、CDPは未対応。UI Automationは名前と枠の読み取りだけに使っている
+- OCRは未対応
+- リモート接続中は、マウスが手元の位置へ引き戻されることがある。クリック・ドラッグ・ホイールは位置ごと送るので使えるが、乗せるだけの `hover` は効かないことがある。接続先の画面を最小化・切断すると止まる
 - `paste` はクリップボードの内容を上書きする
 
 ## 構成
@@ -66,6 +102,10 @@ Python・Java・Visual Studioは不要です。
 | `src/CodeEditor.cs` | 画像入りのコードエディタ |
 | `src/PatternDialog.cs` | 押す位置の編集画面 |
 | `src/Recorder.cs` | 操作の記録と、記録中のパネル |
+| `src/Cdp.cs` | 専用Chromeの起動と操作 |
+| `src/dom.js` | 強いXPath / CSSの生成と検索（ページの中で動く） |
+| `src/Clue.cs` | 手がかりファイルと、その編集画面 |
+| `src/Json.cs` | JSONの読み書き |
 | `src/Uia.cs` | 部品の名前と枠の読み取り、画像の名前付け |
 | `src/Cropper.cs` | クリックした場所の目印を自動で切り抜く |
 | `src/PatternExpr.cs` | 編集結果をコードに書き戻す |
