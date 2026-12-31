@@ -15,7 +15,7 @@ namespace AutomaAt
     /// </summary>
     public sealed class Cdp
     {
-        public sealed class Page { public string Id, Session, Parent, Type, Url = ""; public readonly HashSet<string> Busy = new HashSet<string>(); // Busy: 押したあとに始まった通信
+        public sealed class Page { public string Id, Session, Parent, Type, Url = ""; public bool Old; public readonly HashSet<string> Busy = new HashSet<string>(); // Busy: 押したあとに始まった通信、Old: 始める前から開いていたタブ
             public readonly Dictionary<int, string> Worlds = new Dictionary<int, string>(); } // Worlds: コンテキスト番号→フレームID
         public sealed class Found { public Page Page; public string ObjectId, Used; }
 
@@ -155,8 +155,8 @@ namespace AutomaAt
             else if (method == "Runtime.executionContextsCleared") lock (pages) q.Worlds.Clear();
             else if (method == "Network.requestWillBeSent") { string t = p.Str("type"); if (t == "Document" || t == "Fetch" || t == "XHR") lock (pages) q.Busy.Add(p.Str("requestId")); }
             else if (method == "Network.loadingFinished" || method == "Network.loadingFailed") lock (pages) q.Busy.Remove(p.Str("requestId"));
-            else if (method == "Page.frameNavigated") { JObj f = p.Obj("frame"); if (f.Str("parentId").Length == 0) q.Url = f.Str("url"); }
-            else if (method == "Runtime.bindingCalled" && p.Str("name") == "__automaSend") { Action<JObj> r = Reported; JObj m = Json.Parse(p.Str("payload")) as JObj; if (r != null && m != null) r(m); }
+            else if (method == "Page.frameNavigated") { JObj f = p.Obj("frame"); if (f.Str("parentId").Length == 0) { q.Url = f.Str("url"); q.Old = false; } }
+            else if (method == "Runtime.bindingCalled" && p.Str("name") == "__automaSend") { Action<JObj> r = Reported; JObj m = Json.Parse(p.Str("payload")) as JObj; if (r != null && m != null) { Page t = Root(q); if (t != null) m.Set("tab", t.Id).Set("old", t.Old); r(m); } }
         }
 
         // ---- 探す ----
@@ -166,11 +166,16 @@ namespace AutomaAt
         /// <summary>
         /// 手がかり（dom）から要素を探す。記録したときと同じサイトのタブだけを見て、1つに決まったときだけ返す。
         /// </summary>
-        public Found Find(JObj dom, out string note)
+        public Found Find(JObj dom, out string note) { return Find(dom, false, out note); }
+        /// <summary>今開いているタブを「始める前から開いていた」とする。openChrome( ) で開いたタブや、このあと動いたタブは外れる</summary>
+        public void Age() { lock (pages) foreach (Page p in pages.Values) p.Old = true; }
+        /// <param name="fresh">始める前から開いていたタブを使わない。古いタブの同じボタンを押さないため</param>
+        public Found Find(JObj dom, bool fresh, out string note)
         {
             note = "同じサイトのタブが開いていません"; string host = Host(dom.Str("url")); bool top = dom.Bool("top"); List<Page> tabs = new List<Page>(), all;
             lock (pages) all = new List<Page>(pages.Values);
-            foreach (Page p in all) if (p.Type == "page" && (host.Length == 0 || !top || Host(p.Url) == host)) tabs.Add(p);
+            int old = 0; foreach (Page p in all) if (p.Type == "page" && (host.Length == 0 || !top || Host(p.Url) == host)) { if (fresh && p.Old) old++; else tabs.Add(p); }
+            if (old > 0 && tabs.Count == 0) note = "同じサイトのタブは前から開いていたものだけなので、使いませんでした。openChrome( ) で開いてください";
             string want = dom.Str("url").Split('?')[0]; Page last = Last == null ? null : Root(Last);
             tabs.Sort(delegate(Page a, Page b) { return Rank(b, last, want).CompareTo(Rank(a, last, want)); });
             string arg = Json.Write(dom.List("find"), -1);
@@ -318,7 +323,7 @@ namespace AutomaAt
                 }
                 string e = Call(hit.Session, "Page.navigate", new JObj().Set("url", url), 30000).Str("errorText"); if (e.Length > 0) throw new ScriptError("ページを開けません: " + url + "（" + e + "）");
             }
-            Call(hit.Session, "Page.bringToFront", null); Last = hit; Stopwatch t = Stopwatch.StartNew();
+            hit.Old = false; Call(hit.Session, "Page.bringToFront", null); Last = hit; Stopwatch t = Stopwatch.StartNew();
             while (t.ElapsedMilliseconds < 20000)
             {
                 check(); Thread.Sleep(80);

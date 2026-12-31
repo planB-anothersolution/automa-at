@@ -111,7 +111,7 @@ namespace AutomaAt
             if (InvokeRequired) { BeginInvoke(new Action<string>(Log), s); return; }
             logBox.Append(s);
             if (s.StartsWith("▶")) status.State("実行中", Ui.Blue4); else if (s.StartsWith("---")) status.State("自己診断中", Ui.Blue4);
-            else if (s.StartsWith("■")) status.State(s.Substring(2), s.EndsWith("正常終了") ? Ui.Green4 : s.EndsWith("中断") ? Ui.Yellow4 : Ui.Red4);
+            else if (s.StartsWith("■")) status.State(s.EndsWith("（正常終了）") ? "完走しました" : s.Substring(2), s.EndsWith("（正常終了）") ? Ui.Green4 : s.EndsWith("中断") ? Ui.Yellow4 : Ui.Red4);
             else if (s.StartsWith("すべてOK")) status.State("自己診断：すべてOK", Ui.Green4); else if (s.StartsWith("NGの行")) status.State("自己診断：NGあり", Ui.Red4);
         }
         void Try(Action a)
@@ -420,7 +420,7 @@ namespace AutomaAt
             Background(delegate
             {
                 RunResult r = new Runner(target, Log).Run();
-                Log(r.Outcome == Outcome.Ok ? "■ 正常終了" : r.Outcome == Outcome.Stopped ? "■ 中断" : "■ 失敗");
+                Log(r.Outcome == Outcome.Ok ? "■ 完走しました（正常終了）" : r.Outcome == Outcome.Stopped ? "■ 中断" : "■ 失敗");
                 if (r.Line > 0) BeginInvoke(new Action(delegate { code.MarkError(r.Line); flow.Error = r.Line - 1; }));
             });
         }

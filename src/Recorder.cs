@@ -17,11 +17,11 @@ namespace AutomaAt
     /// </summary>
     internal sealed class Recorder : IDisposable
     {
-        sealed class Shot { public Pixels P; public Point Mouse; }
+        sealed class Shot { public Pixels P; public Point Mouse; public long T; }
         enum Kind { Down, Up, Wheel, Code, Undo, End }
         sealed class Ev { public Kind K; public string Button; public Point P; public int Delta; public long T; public Shot[] Shots; public string Text; public UiaItem Item; public bool Web; }
         sealed class Said { public long T; public JObj M; } // ページから届いた知らせ
-        public sealed class Step { public string Code, Mark = "", Key = "", Option; public Bitmap Thumb; public List<string> Files = new List<string>(); }
+        public sealed class Step { public string Code, Mark = "", Key = "", Option; public bool Strip; public Bitmap Thumb; public List<string> Files = new List<string>(); }
 
         readonly string dir; readonly Action changed; readonly Func<Rectangle> ignore;
         readonly List<Shot> ring = new List<Shot>(); readonly Queue<Ev> queue = new Queue<Ev>();
@@ -48,7 +48,7 @@ namespace AutomaAt
                 Stopwatch w = Stopwatch.StartNew();
                 try
                 {
-                    Shot s = new Shot(); s.Mouse = Native.Cursor();
+                    Shot s = new Shot(); s.T = clock.ElapsedMilliseconds; s.Mouse = Native.Cursor();
                     using (Bitmap b = Host.Shot(vs)) s.P = Pixels.From(b, vs.X, vs.Y);
                     lock (ring)
                     {
@@ -64,7 +64,7 @@ namespace AutomaAt
 
         /// <summary>専用Chromeにつないで、ページの中の操作も受け取る</summary>
         public bool Browser { get { return chrome != null; } }
-        public void UseChrome(bool launch) { Cdp c = Cdp.Get(launch); if (c == null || c == chrome) return; c.Reported += OnPage; chrome = c; }
+        public void UseChrome(bool launch) { Cdp c = Cdp.Get(launch); if (c == null || c == chrome) return; c.Age(); c.Reported += OnPage; chrome = c; }
         void OnPage(JObj m) { Said s = new Said(); s.T = clock.ElapsedMilliseconds; s.M = m; lock (said) { said.Add(s); if (said.Count > 200) said.RemoveAt(0); } }
         /// <summary>その時刻のクリックに当たる知らせを取り出す。少し遅れて届くので、短い間だけ待つ</summary>
         JObj Page(Ev e, string kind, int before, int after)
@@ -171,10 +171,15 @@ namespace AutomaAt
                 }
             }
             JObj info = m == null ? null : m.Obj("info"); string mark = Mark(s, e.Shots, e.P, e.Item, info); s.Mark = mark; if (info != null) { s.Key = Key(info); if (m.Str("text").Length > 0) s.Option = m.Str("text"); }
-            s.Code = verb + "(" + mark + ")" + Warn(s);
-            if (info != null && !opened) { opened = true; string u = info.Str("url"); if (info.Bool("top") && u.Length > 0 && !u.StartsWith("about:")) { Step o = new Step(); o.Code = "openChrome(" + Quote(u) + ")"; Push(o); } }
-            Push(s);
+            s.Code = verb + "(" + mark + ")" + Warn(s); s.Strip = e.Web && m == null && verb == "click" && e.Item != null && e.Item.Type == "TabItem";
+            if (info != null && (tabs.Add(m.Str("tab")) && m.Bool("old") || !opened)) { opened = true; string u = info.Str("url"); if (info.Bool("top") && u.Length > 0 && !u.StartsWith("about:")) { Step o = new Step(); o.Code = "openChrome(" + Quote(u) + ")";
+                // 直前がChromeのタブを押した操作なら、openChrome( ) が代わりになる
+                lock (Steps) if (Steps.Count > 0 && Steps[Steps.Count - 1].Strip) { foreach (string f in Steps[Steps.Count - 1].Files) File.Delete(f); Steps.RemoveAt(Steps.Count - 1); }
+                Push(o); } }
+            Push(s); pressed = e.T;
         }
+        long pressed; // 直前に記録したクリックの時刻
+        readonly HashSet<string> tabs = new HashSet<string>(); // 記録に出てきたタブ。前から開いていたタブへ移ったら openChrome( ) を入れる
         static string Key(JObj info) { return info == null ? "" : info.Str("url") + "|" + Json.Write(info.List("find"), -1); }
         void Drag(Ev from, Point to) { Step s = new Step(); string a = Mark(s, from.Shots, from.P, from.Item, null); s.Code = "dragDrop(" + a + ", " + Mark(s, from.Shots, to, null, null) + ")" + Warn(s); Push(s); }
         bool vague; string Warn(Step s) { bool v = vague; vague = false; return v ? "  # 注意: 似た場所が複数あります" : ""; }
@@ -194,6 +199,7 @@ namespace AutomaAt
             for (int i = shots.Length - 2; i >= 0; i--)
             {
                 Point m = shots[i].Mouse; m.Offset(-vs.X, -vs.Y); if (around.Contains(m)) continue;
+                if (shots[i].T < pressed) break; // 前のクリックより古い画面は、もう変わっているかもしれない
                 try { if (Matcher.Find(Cropper.Cut(shots[i].P, c.Box), Cropper.Cut(now, c.Box), 0.55).Count > 0) now = shots[i].P; } catch (ScriptError) { }
                 break;
             }

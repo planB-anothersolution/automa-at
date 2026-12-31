@@ -99,6 +99,7 @@ namespace AutomaAt
         // ---- 手がかりで探す（優先順位はここ） ----
         /// <summary>見つからなかった理由。方法ごとに1つ</summary>
         public string Why = "";
+        bool chosen; // openChrome( ) でページを選んだか。選んだら、前から開いていたタブは使わない
         bool dom; // 直前の操作が専用Chromeのタブ相手か。文字の送り先を決める
 
         public bool HasClue(string name) { string p = File_(name); return p != null && File.Exists(Clue.PathOf(p)); }
@@ -118,6 +119,7 @@ namespace AutomaAt
             Rectangle rc = Rectangle.Intersect(new Rectangle(ax, ay, aw, ah), SystemInformation.VirtualScreen);
             Dictionary<string, string> why = new Dictionary<string, string>(); List<string> plan = new List<string>();
             foreach (string k in order.Split(',')) { if (k == "dom" && di != null && di.List("find").Count > 0 && whole) plan.Add(k); if (k == "ui" && ui != null) plan.Add(k); if (k == "image" && path != null) plan.Add(k); }
+            if (plan.Contains("dom") && plan.Remove("image")) { if (Clue.InTable(clue)) why["表"] = "表の中のボタンは同じ見た目が並ぶので、画像では探しません"; else plan.Add("image"); }
             if (path == null && plan.Count == 0) throw new ScriptError("画像ファイルがありません: " + name + "（フォルダ: " + dir + "）");
             Stopwatch sw = Stopwatch.StartNew(); bool nudged = false; Hit hit = null; double step = Math.Min(2.5, timeout / Math.Max(1, plan.Count)); int tried = 0;
             while (true)
@@ -131,7 +133,7 @@ namespace AutomaAt
                     if (plan[i] == "dom")
                     {
                         Cdp c = Cdp.Get(false); if (c == null) { note = "専用Chromeが開いていません"; skip++; }
-                        else { c.Settle(Check); Cdp.Found f = c.Find(di, out note); if (f != null) { hit = new Hit(0, 0, 0, 0, 1); hit.By = "dom"; hit.Dom = f; hit.Clue = di; hit.Dx = sx; hit.Dy = sy; log("[" + Path.GetFileNameWithoutExtension(name) + "] XPath/CSS: " + f.Used); } }
+                        else { c.Settle(Check); Cdp.Found f = c.Find(di, chosen, out note); if (f != null) { hit = new Hit(0, 0, 0, 0, 1); hit.By = "dom"; hit.Dom = f; hit.Clue = di; hit.Dx = sx; hit.Dy = sy; log("[" + Path.GetFileNameWithoutExtension(name) + "] XPath/CSS: " + f.Used); } }
                     }
                     else if (plan[i] == "ui")
                     {
@@ -150,7 +152,7 @@ namespace AutomaAt
                 if (t >= timeout) break;
                 Sleep(0.15);
             }
-            string s = ""; foreach (string k in plan) { string n; if (why.TryGetValue(k, out n)) s += "\r\n  ・" + (k == "dom" ? "XPath/CSS" : k == "ui" ? "UI Automation" : "画像") + ": " + n; } Why = s; return null;
+            string s = ""; foreach (string k in plan) { string n; if (why.TryGetValue(k, out n)) s += "\r\n  ・" + (k == "dom" ? "XPath/CSS" : k == "ui" ? "UI Automation" : "画像") + ": " + n; } if (why.ContainsKey("表")) s += "\r\n  ・画像: " + why["表"]; Why = s; return null;
         }
 
         UiaItem Part(JObj ui, Rectangle area, bool test, out string note)
@@ -192,7 +194,7 @@ namespace AutomaAt
         public void DomMark(Hit h, double sec) { Cdp c = Cdp.Get(false); if (c != null) { c.Mark(h.Dom, (int)(sec * 1000)); Sleep(sec); } }
         public void OpenChrome(string url)
         {
-            Cdp c = Cdp.Get(true); c.Open(url, Check); dom = true;
+            Cdp c = Cdp.Get(true); if (!chosen) { c.Age(); chosen = true; } c.Open(url, Check); dom = true;
             RaiseChrome(c);
         }
         public static void RaiseChrome(Cdp c)

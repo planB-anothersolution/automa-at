@@ -22,6 +22,8 @@ namespace AutomaAt
         }
         public static void Save(string image, JObj c) { File.WriteAllText(PathOf(image), Json.Write(c, 0) + "\n", new UTF8Encoding(false)); }
         public static JObj Image(double similar, int dx, int dy) { return new JObj().Set("similar", similar).Set("dx", dx).Set("dy", dy); }
+        /// <summary>表の見出しで見分けている目印か。同じ見た目のボタンが行ごとに並ぶので、画像では探さない</summary>
+        public static bool InTable(JObj c) { JObj d = c == null ? null : c.Obj("dom"); if (d != null) foreach (object o in d.List("find")) if (((JObj)o).Str("why").StartsWith("表の「")) return true; return false; }
         public static Point? Offset(JObj c) { JObj i = c == null ? null : c.Obj("image"); return i == null ? (Point?)null : new Point(i.Int("dx"), i.Int("dy")); }
     }
 
@@ -29,13 +31,13 @@ namespace AutomaAt
     internal sealed class ClueDialog : Sheet
     {
         readonly JObj clue; readonly List<object> dom; readonly RowList list = new RowList(); readonly Field full = new Field("", true); readonly Host host;
-        public bool Changed;
+        public bool Changed; bool table;
         public ClueDialog(string name, JObj c, Host h) : base(name + " の手がかり", 780, 480)
         {
             clue = c; host = h; JObj d = c.Obj("dom"); dom = d == null ? null : d.List("find"); if (d != null) d["find"] = dom; int w = ClientSize.Width - M * 2;
             Say("上から順に試します。1つに決まらない手がかりは使わず、次へ進みます。", M, Ui.S(16), w, Ui.Sub);
             int x = M; Btn("今の画面で試す", "target", Look.Tonal, ref x, Test); Btn("追加", "plus", Look.Line, ref x, Add); Btn("直す", "edit", Look.Line, ref x, Edit); Btn("消す", "trash", Look.Line, ref x, Del); Btn("上へ", "up", Look.Line, ref x, delegate { MoveBy(-1); }); Btn("下へ", "down", Look.Line, ref x, delegate { MoveBy(1); });
-            list.SetBounds(M, Ui.S(96), w, Ui.S(222)); list.DoubleClick += delegate { Edit(); }; list.Changed += delegate { full.Box.Text = list.Current == null ? "" : list.Current.Text; };
+            list.SetBounds(M, Ui.S(96), w, Ui.S(222)); list.DoubleClick += delegate { Edit(); }; list.Changed += delegate { RowList.Item c1 = list.Current; JObj f1 = c1 == null ? null : c1.Tag as JObj; full.Box.Text = c1 == null ? "" : f1 != null && f1.Str("why").Length > 0 ? "【" + f1.Str("why") + "】\r\n" + c1.Text : c1.Text; };
             full.Box.ReadOnly = true; full.SetBounds(M, Ui.S(328), w, Ui.S(76)); Controls.Add(list); Controls.Add(full);
             Pill ok = Act("OK", null, Look.Fill, DialogResult.OK), no = Act("キャンセル", null, Look.Line, DialogResult.Cancel); Foot(new Pill[0], new Pill[] { no, ok }); CancelButton = no; ActiveControl = list; Fill();
         }
@@ -46,7 +48,7 @@ namespace AutomaAt
             int at = Math.Max(0, list.Index); list.Items.Clear();
             if (dom != null) foreach (object o in dom) { JObj f = (JObj)o; Row(f.Str("by") == "css" ? "CSS" : "XPath", f.Str("value"), f); }
             JObj u = clue.Obj("ui"); if (u != null) { string p = ""; foreach (object o in u.List("parents")) p += " ＜ " + ((JObj)o).Str("name"); Row("UI Automation", u.Str("type") + "「" + u.Str("name") + "」" + (u.Str("id").Length > 0 ? " id=" + u.Str("id") : "") + p + (u.Str("app").Length > 0 ? "（" + u.Str("app") + "）" : ""), "ui"); }
-            Row("画像", "見た目で探す（最後の手段）", "image"); list.Index = at;
+            table = Clue.InTable(clue); Row("画像", table ? "表の中なので使わない（同じ見た目が並ぶため）" : "見た目で探す（最後の手段）", "image"); list.Index = at;
         }
         JObj Sel { get { return list.Current == null ? null : list.Current.Tag as JObj; } }
         void Test()
@@ -54,7 +56,7 @@ namespace AutomaAt
             UseWaitCursor = true; Application.DoEvents();
             foreach (RowList.Item i in list.Items)
             {
-                JObj f = i.Tag as JObj; string r = f != null ? Try(f) : (string)i.Tag == "ui" ? host.TestPart(clue.Obj("ui")) : "「押す位置」の画面で確認"; i.Result = r; i.Hue = r == "1つに決まる" ? Ui.Green : f == null && r.StartsWith("「押す") ? Ui.Sub : Ui.Red; list.Invalidate(); Application.DoEvents();
+                JObj f = i.Tag as JObj; string r = f != null ? Try(f) : (string)i.Tag == "ui" ? host.TestPart(clue.Obj("ui")) : table ? "使いません" : "「押す位置」の画面で確認"; i.Result = r; i.Hue = r == "1つに決まる" ? Ui.Green : f == null && (string)i.Tag == "image" ? Ui.Sub : Ui.Red; list.Invalidate(); Application.DoEvents();
             }
             UseWaitCursor = false;
         }

@@ -44,7 +44,7 @@ namespace AutomaAt
 
         static Color Hue(string s)
         {
-            if (s.StartsWith("OK ") || s.StartsWith("すべてOK") || s.StartsWith("■ 正常")) return Ui.Green;
+            if (s.StartsWith("OK ") || s.StartsWith("すべてOK") || s.StartsWith("■ 完走")) return Ui.Green;
             if (s.StartsWith("NG") || s.StartsWith("[エラー]") || s.StartsWith("[内部エラー]") || s.StartsWith("■ 失敗")) return Ui.Red;
             if (s.StartsWith("[注意]") || s.StartsWith("■ 中断")) return Ui.Amber;
             return s.StartsWith("▶") || s.StartsWith("◉") ? Ui.Blue : s.StartsWith("---") ? Ui.Faint : Ui.Ink;
