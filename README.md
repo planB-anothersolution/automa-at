@@ -1,9 +1,11 @@
-# オートマ（automa-at） v0.8.0
+# オートマ（automa-at） v0.9.1
 
 画面の画像を見つけて、代わりに押す。略してエイティー（AT）。画像を目印にする自動操作アプリ（C# / .NET Framework 4.8）。
 Python・Java・Visual Studioは不要です。
 
 ## 使い始め
+
+画面つきの説明は `manual.html`（ダブルクリックで開く。アプリの右上の「?」か F1 でも開く。ネット接続は不要）。
 
 1. ZIPを右クリック →「プロパティ」→「許可する」にチェックしてから展開
 2. `build.bat` をダブルクリック（Windows標準の csc.exe でビルド）
@@ -58,6 +60,14 @@ Python・Java・Visual Studioは不要です。
 - `openChrome("https://...")` で開く。クリックや入力は、窓が隠れていても届く
 - ドラッグだけは、UI Automationか画像で行う
 
+## コマンドを入れる
+
+- 左の「コマンド」からつかんで、コードの入れたい場所へ運ぶ。入る場所と字下げは、運んでいる間に青く示される
+- `pass` の行に落とすと、その行と置き換わる
+- ダブルクリックなら、カーソルのある行の次に入る。何行か選んでから「もし」や「繰り返す」を入れると、選んだ行を包む
+- `[撮る]目印1.png` をクリックすると、その場で画像を撮れる。右の画像をコードへ運ぶと `click( )` になる
+- 上の欄（Ctrl+K）では、名前で探すほか、「3行目の下に5秒待つを入れて」のような言い方でも入る。マイクのボタンはWindowsの音声入力（Win+H）を呼び出す
+
 ## 記録
 
 - 「記録」を押して、いつもどおりクリックすると、目印の画像とコードが自動でできる
@@ -74,6 +84,12 @@ Python・Java・Visual Studioは不要です。
 - 探す: `find` `findAll` `exists` `wait` `waitVanish`
 - 操作: `click` `doubleClick` `rightClick` `hover` `dragDrop` `wheel` `type` `paste` `keyDown` `keyUp`
 - ブラウザ: `openChrome("https://...")` `select("都道府県.png", "東京")`
+- 知らせる・聞く: `popup(文)` `confirm(文)` `ask(文, 初めの値, secret=True)` `choose(文, [..])` `log(文)`
+- 終わる: `exit()`＝正常、`stop(理由)`＝中断、`fail(理由)`＝エラー
+- 取り出す: `getText("名前.png")` `pageText()` `pageUrl()` `runJs(式)` `getClipboard()` `now("%Y%m%d")`
+- ファイル: `readCsv` `appendCsv("結果.csv", ["日時"], [now()])` `readText` `writeText` `readJson` `writeJson` `screenshot`（場所を省くと .at フォルダの中）
+- アプリと窓: `openApp` `focusWindow(題名)` `windowExists(題名)` `closeWindow(題名)`
+- 別の .at を動かす: `runAt("名前")`
 - 画像の条件: `Pattern("a.png").similar(0.85).targetOffset(10, 0)`
 - 範囲: `Region(x,y,w,h)` `Screen(0)`、`.right(n)` `.left(n)` `.above(n)` `.below(n)` `.nearby(n)`
 - その他: `highlight` `getScore` `popup` `sleep` `exit` `Settings.MinSimilarity` `setAutoWaitTimeout(秒)`
@@ -99,6 +115,11 @@ Python・Java・Visual Studioは不要です。
 | `src/at.py` | スクリプトで使う命令 |
 | `src/Runner.cs` | スクリプトの実行とエラー表示 |
 | `src/MainForm.cs` | メイン画面 |
+| `src/Commands.cs` | コマンドの一覧と、言葉での指示の読み取り |
+| `src/Palette.cs` | 左のコマンド一覧の画面 |
+| `src/Tools.cs` | 窓、ファイル、問いかけなどの命令の本体 |
+| `manual.html` | 使い方の説明（1ファイルで完結） |
+| `src/app.ico` | アイコン。差し替えて `build.bat` を実行すると変わる |
 | `src/Ui.cs` | 色・文字・アイコンと、ボタンなどの共通部品 |
 | `src/Views.cs` | ログ、画像の一覧、手がかりの一覧、状態バー |
 | `src/CodeEditor.cs` | 画像入りのコードエディタ |
