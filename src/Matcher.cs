@@ -39,6 +39,7 @@ namespace AutomaAt
     public sealed class Hit
     {
         public int X, Y, W, H; public double Score;
+        public string By = "image"; public Cdp.Found Dom; public JObj Clue; public int Dx, Dy; // どの方法で見つけたか、中心からどれだけずらして押すか
         public Hit(int x, int y, int w, int h, double s) { X = x; Y = y; W = w; H = h; Score = s; }
     }
 

@@ -30,6 +30,8 @@ namespace AutomaAt
         Dictionary<string, Bitmap> images = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
 
         public event EventHandler Edited;
+        /// <summary>手がかりファイルに書かれた、画像の中心からのずれ</summary>
+        public Func<string, Point?> OffsetOf;
         public event Action<int> ImageClicked; // 引数は "x.png" の開始位置
 
         public CodeEditor()
@@ -130,7 +132,7 @@ namespace AutomaAt
 
         // ---- 文字の分類 ----
         static readonly HashSet<string> Words = new HashSet<string>("and as assert break class continue def del elif else except finally for from global if import in is lambda None nonlocal not or pass raise return True False try while with yield".Split(' '));
-        static readonly HashSet<string> Calls = new HashSet<string>("click doubleClick rightClick hover dragDrop type paste wait waitVanish exists find findAll Pattern Region Screen Location similar targetOffset exact wheel setAutoWaitTimeout highlight popup sleep keyDown keyUp getScore print".Split(' '));
+        static readonly HashSet<string> Calls = new HashSet<string>("click doubleClick rightClick hover dragDrop type paste wait waitVanish exists find findAll Pattern Region Screen Location similar targetOffset ui select openChrome exact wheel setAutoWaitTimeout highlight popup sleep keyDown keyUp getScore print".Split(' '));
         static readonly Regex Png = new Regex("^[^\"'\\\\/:*?<>|\n]+\\.png$", RegexOptions.IgnoreCase);
 
         List<Token> Scan()
@@ -309,8 +311,10 @@ namespace AutomaAt
             g.InterpolationMode = InterpolationMode.HighQualityBicubic; g.PixelOffsetMode = PixelOffsetMode.Half; g.DrawImage(b, q);
             using (Pen p = new Pen(Color.FromArgb(150, 155, 160))) g.DrawRectangle(p, r.X, r.Y, r.Width - 1, r.Height - 1);
             // 押す位置の印。画像の外なら、その向きの端に出す
-            PatternExpr e = PatternExpr.Parse(text, t.Start); if (e == null || (e.Dx == 0 && e.Dy == 0)) return;
-            float k = q.Width / (float)b.Width, cx = q.X + q.Width / 2f + e.Dx * k, cy = q.Y + q.Height / 2f + e.Dy * k;
+            PatternExpr e = PatternExpr.Parse(text, t.Start); if (e == null) return; int dx = e.Dx, dy = e.Dy;
+            if (dx == 0 && dy == 0 && OffsetOf != null) { Point? o = OffsetOf(t.Name); if (o != null) { dx = o.Value.X; dy = o.Value.Y; } }
+            if (dx == 0 && dy == 0) return;
+            float k = q.Width / (float)b.Width, cx = q.X + q.Width / 2f + dx * k, cy = q.Y + q.Height / 2f + dy * k;
             cx = Math.Max(r.X + 1, Math.Min(r.Right - 2, cx)); cy = Math.Max(r.Y + 1, Math.Min(r.Bottom - 2, cy));
             Cross(g, cx, cy, 6);
         }

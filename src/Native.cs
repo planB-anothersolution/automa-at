@@ -34,38 +34,61 @@ namespace AutomaAt
         [DllImport("user32.dll")] static extern bool PostThreadMessageW(uint tid, uint msg, IntPtr w, IntPtr l);
         [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
 
-        static void Send(INPUT i)
+        /// <summary>まとめて渡した入力の間には、ほかの入力（人のマウスやリモート接続）が割り込まない</summary>
+        static void Send(params INPUT[] i)
         {
-            if (SendInput(1, new INPUT[] { i }, Marshal.SizeOf(typeof(INPUT))) == 0)
+            if (SendInput((uint)i.Length, i, Marshal.SizeOf(typeof(INPUT))) != i.Length)
                 throw new ScriptError("Windowsに入力を拒否されました。画面ロック中か、相手が管理者権限のアプリの可能性があります。");
         }
 
         // ---- マウス ----
         public static Point Cursor() { POINT p; GetCursorPos(out p); return new Point(p.X, p.Y); }
 
+        static INPUT To(int x, int y)
+        {
+            Rectangle v = System.Windows.Forms.SystemInformation.VirtualScreen; INPUT m = new INPUT(); m.type = 0; m.u.mi.dwFlags = 0x1 | 0x8000 | 0x4000;
+            m.u.mi.dx = (int)Math.Ceiling((x - v.X) * 65536.0 / v.Width); m.u.mi.dy = (int)Math.Ceiling((y - v.Y) * 65536.0 / v.Height); return m;
+        }
+
         public static void Move(int x, int y)
         {
             SetCursorPos(x, y);
-            Point p = Cursor();
-            if (Math.Abs(p.X - x) > 1 || Math.Abs(p.Y - y) > 1)
+            // 位置を書き換えるだけでは「マウスが動いた」と伝わらない環境があるので、同じ場所への移動も入力として送る
+            Send(To(x, y)); Thread.Sleep(10);
+            Point p = Cursor(); if (p.X != x || p.Y != y) { SetCursorPos(x, y); p = Cursor(); }
+            // リモート接続では手元のマウスの位置へ引き戻されることがある。押すときは位置ごと送るので、ここでは止めない
+            if (!Remote && (Math.Abs(p.X - x) > 1 || Math.Abs(p.Y - y) > 1))
                 throw new ScriptError(string.Format("マウスを ({0},{1}) へ動かせませんでした（現在 {2},{3}）。操作を中止します。", x, y, p.X, p.Y));
         }
 
-        public static void Button(string which, bool down)
+        static INPUT Btn(string which, bool down)
         {
             bool right = which == "right";
             if (GetSystemMetrics(23) != 0 && which != "middle") right = !right; // 左右入れ替え設定
-            uint f = which == "middle" ? (down ? 0x20u : 0x40u) : right ? (down ? 0x08u : 0x10u) : (down ? 0x02u : 0x04u);
-            INPUT i = new INPUT(); i.type = 0; i.u.mi.dwFlags = f;
-            Send(i);
+            INPUT i = new INPUT(); i.type = 0;
+            i.u.mi.dwFlags = which == "middle" ? (down ? 0x20u : 0x40u) : right ? (down ? 0x08u : 0x10u) : (down ? 0x02u : 0x04u);
+            return i;
         }
 
-        public static void Wheel(int notches) // 正=上
+        /// <summary>「そこへ動かす」と「押す／離す」を、ひとまとめに送る</summary>
+        public static void Button(string which, bool down, int x, int y) { Send(To(x, y), Btn(which, down)); }
+
+        /// <summary>1回押して離す。リモート接続では、押している間に引き戻されてドラッグにならないよう、離すところまでまとめる</summary>
+        public static void Press(string which, int x, int y)
+        {
+            if (Remote) { Send(To(x, y), Btn(which, true), Btn(which, false)); return; }
+            Button(which, true, x, y);
+            try { Thread.Sleep(30); } finally { Button(which, false, x, y); }
+        }
+
+        /// <summary>正=上。atを渡すと、その場所で回す</summary>
+        public static void Wheel(int notches, Point? at)
         {
             for (int i = 0; i < Math.Abs(notches); i++)
             {
                 INPUT w = new INPUT(); w.type = 0; w.u.mi.dwFlags = 0x800; w.u.mi.mouseData = unchecked((uint)(notches > 0 ? 120 : -120));
-                Send(w); Thread.Sleep(40);
+                if (at.HasValue) Send(To(at.Value.X, at.Value.Y), w); else Send(w);
+                Thread.Sleep(40);
             }
         }
 
@@ -81,6 +104,35 @@ namespace AutomaAt
         [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32.dll")] static extern bool SetWindowDisplayAffinity(IntPtr h, uint a);
+
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+        [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
+        /// <summary>その点にある窓が、どのプロセスのものか</summary>
+        public static int ProcessAt(Point p) { POINT q; q.X = p.X; q.Y = p.Y; uint id; IntPtr h = WindowFromPoint(q); if (h == IntPtr.Zero) return 0; GetWindowThreadProcessId(h, out id); return (int)id; }
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int max);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+        /// <summary>その点に見えている窓の説明（診断用）</summary>
+        public static string WhoIsAt(Point p)
+        {
+            POINT q; q.X = p.X; q.Y = p.Y; IntPtr h = GetAncestor(WindowFromPoint(q), 2); if (h == IntPtr.Zero) return "窓なし";
+            uint id; GetWindowThreadProcessId(h, out id); string n = "?"; try { using (System.Diagnostics.Process x = System.Diagnostics.Process.GetProcessById((int)id)) n = x.ProcessName; } catch (Exception) { }
+            System.Text.StringBuilder s = new System.Text.StringBuilder(200); GetWindowTextW(h, s, 200); return n + "「" + s + "」";
+        }
+        /// <summary>自分の窓を、他の「常に手前」の窓よりも前へ出す</summary>
+        public static void KeepOnTop(IntPtr h) { if (IsIconic(h)) ShowWindow(h, 9); SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x43); SetForegroundWindow(h); }
+
+        public static string Front() { IntPtr h = GetForegroundWindow(); if (h == IntPtr.Zero) return "なし"; System.Text.StringBuilder s = new System.Text.StringBuilder(200); GetWindowTextW(h, s, 200); uint id; GetWindowThreadProcessId(h, out id); string n = "?"; try { using (System.Diagnostics.Process x = System.Diagnostics.Process.GetProcessById((int)id)) n = x.ProcessName; } catch (Exception) { } return n + "「" + s + "」"; }
+        public static bool Swapped { get { return GetSystemMetrics(23) != 0; } }
+        public static bool Remote { get { return GetSystemMetrics(0x1000) != 0; } }
+
+        /// <summary>窓を一番手前に出す（最小化されていれば戻す）</summary>
+        public static void Raise(IntPtr h)
+        {
+            if (IsIconic(h)) ShowWindow(h, 9); SetForegroundWindow(h);
+            SetWindowPos(h, new IntPtr(-1), 0, 0, 0, 0, 0x13); SetWindowPos(h, new IntPtr(-2), 0, 0, 0, 0, 0x13); // 前面化を断られても、重なりの順番だけは上げる
+        }
 
         public static int DoubleClickMs() { return (int)GetDoubleClickTime(); }
         public static IntPtr Foreground() { return GetForegroundWindow(); }
@@ -158,15 +210,15 @@ namespace AutomaAt
 
         public static void Type(string text, string mods, Action check)
         {
-            text = text.Replace("\r\n", "\n");
+            text = text.Replace("\r\n", "\n"); IntPtr to = Foreground(); // 途中で別の窓が割り込んだら、そこへ打ち込まないように止める
             try
             {
                 if (mods.Length > 0) { KeyDown(mods); Thread.Sleep(30); }
                 foreach (char c in text)
                 {
-                    check();
+                    check(); if (mods.Length == 0 && Foreground() != to) throw new ScriptError("入力の途中で別の窓が手前に出たため、止めました。");
                     ushort vk = mods.Length > 0 ? AnyVk(c) : SpecialVk(c);
-                    if (vk != 0) { Vk(vk, true); Vk(vk, false); }
+                    if (vk != 0) { Vk(vk, true); Vk(vk, false); Thread.Sleep(80); to = Foreground(); } // Enterなどで窓が変わるのは正常
                     else { Unicode(c, true); Unicode(c, false); }
                     Thread.Sleep(12);
                 }

@@ -25,6 +25,7 @@ namespace AutomaAt
             script = ResolveScript(pathToScriptOrBundle); log = logger;
             host = new Host(Path.GetDirectoryName(script), logger);
         }
+        internal bool OnlyMine { set { host.OnlyMine = value; } }
         public void Stop() { host.RequestStop(); }
 
         /// <summary>フォルダでも .py でも受け取る</summary>

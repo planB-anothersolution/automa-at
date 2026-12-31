@@ -12,7 +12,7 @@ namespace AutomaAt
         /// <summary>「今の画面で試す」を押すと一度閉じて開き直すので、その間の状態を持つ</summary>
         public sealed class State
         {
-            public PatternExpr Expr; public Bitmap Image; public Bitmap Screen; public List<Hit> Hits; public Point? Where;
+            public PatternExpr Expr; public Bitmap Image; public Bitmap Screen; public List<Hit> Hits; public Point? Where; public bool HasClue;
         }
         readonly State st; readonly Canvas canvas; readonly NumericUpDown dx = new NumericUpDown(), dy = new NumericUpDown();
         readonly TrackBar sim = new TrackBar(); readonly Label simText = new Label(), result = new Label(); bool sync;
@@ -20,7 +20,7 @@ namespace AutomaAt
         public PatternDialog(State s, Font font)
         {
             st = s; Font = font; Text = s.Expr.Name + " の押す位置"; AutoScaleDimensions = new SizeF(96F, 96F); AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(660, 560); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false;
+            ClientSize = new Size(660, 590); FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false; ShowInTaskbar = false;
             if (s.Where == null) StartPosition = FormStartPosition.CenterParent; else { StartPosition = FormStartPosition.Manual; Location = s.Where.Value; }
 
             Label help = new Label(); help.Text = "押したい場所をクリックしてください（画像の外も選べます）"; help.SetBounds(12, 10, 636, 22);
@@ -32,11 +32,14 @@ namespace AutomaAt
             Label l3 = new Label(); l3.Text = "一致のきびしさ"; l3.SetBounds(12, 466, 125, 22);
             sim.Minimum = 50; sim.Maximum = 99; sim.TickFrequency = 5; sim.SetBounds(135, 458, 290, 40); simText.SetBounds(430, 466, 220, 22);
             foreach (NumericUpDown n in new NumericUpDown[] { dx, dy }) { n.Minimum = -5000; n.Maximum = 5000; }
-            Button test = Btn("今の画面で試す", 12, 514, 130); test.DialogResult = DialogResult.Yes;
-            Button again = Btn("撮り直す", 150, 514, 100); again.DialogResult = DialogResult.Retry;
-            Button ren = Btn("名前を変える", 258, 514, 120); ren.DialogResult = DialogResult.No;
-            Button ok = Btn("OK", 452, 514, 94); ok.DialogResult = DialogResult.OK; Button no = Btn("やめる", 554, 514, 94); no.DialogResult = DialogResult.Cancel;
-            Controls.AddRange(new Control[] { help, canvas, result, l1, dx, l2, dy, mid, l3, sim, simText, test, again, ren, ok, no }); AcceptButton = ok; CancelButton = no;
+            CheckBox ui = new CheckBox(); ui.SetBounds(12, 502, 636, 26); ui.Visible = s.Expr.UiName != null; ui.Checked = true;
+            if (ui.Visible) { string n = s.Expr.UiName, shown = n.Substring(1, n.Length - 2); ui.Text = "画像で見つからないときは、部品名「" + (shown.Length > 24 ? shown.Substring(0, 24) + "…" : shown) + "」でも探す"; ui.UseMnemonic = false; FormClosing += delegate { if (DialogResult != DialogResult.Cancel) s.Expr.UiName = ui.Checked ? n : null; }; }
+            Button test = Btn("今の画面で試す", 12, 544, 130); test.DialogResult = DialogResult.Yes;
+            Button again = Btn("撮り直す", 150, 544, 100); again.DialogResult = DialogResult.Retry;
+            Button ren = Btn("名前を変える", 258, 544, 120); ren.DialogResult = DialogResult.No;
+            Button clue = Btn("手がかり", 384, 544, 66); clue.DialogResult = DialogResult.Abort; clue.Enabled = s.HasClue;
+            Button ok = Btn("OK", 452, 544, 94); ok.DialogResult = DialogResult.OK; Button no = Btn("やめる", 554, 544, 94); no.DialogResult = DialogResult.Cancel;
+            Controls.AddRange(new Control[] { help, canvas, result, l1, dx, l2, dy, mid, l3, sim, simText, ui, test, again, ren, clue, ok, no }); AcceptButton = ok; CancelButton = no;
 
             sync = true; dx.Value = Clamp(s.Expr.Dx); dy.Value = Clamp(s.Expr.Dy);
             sim.Value = Math.Max(50, Math.Min(99, (int)Math.Round((s.Expr.Similar ?? 0.7) * 100))); sync = false;

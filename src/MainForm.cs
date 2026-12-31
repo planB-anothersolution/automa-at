@@ -16,7 +16,7 @@ namespace AutomaAt
         readonly FlowLayoutPanel images = new FlowLayoutPanel();
         readonly ToolStrip bar = new ToolStrip();
         readonly ToolTip tip = new ToolTip();
-        string file; bool dirty, running;
+        readonly Dictionary<string, Point> offsets = new Dictionary<string, Point>(StringComparer.OrdinalIgnoreCase); string file; bool dirty, running;
 
         public MainForm(string open)
         {
@@ -29,6 +29,7 @@ namespace AutomaAt
             bar.Items.Add(new ToolStripSeparator());
             ToolStripButton pics = new ToolStripButton("画像表示"); pics.DisplayStyle = ToolStripItemDisplayStyle.Text; pics.CheckOnClick = true; pics.Checked = true;
             pics.ToolTipText = "コードの中の画像を、絵と文字で切り替えます"; pics.CheckedChanged += delegate { code.ShowImages = pics.Checked; }; bar.Items.Add(pics);
+            Add("専用Chrome", delegate { OpenBrowser(); });
             Add("画像の整理", delegate { CleanImages(); });
             Add("自己診断", delegate { Diagnose(); });
             ToolStripLabel hint = new ToolStripLabel("実行中の停止： Shift+Alt+C"); hint.Alignment = ToolStripItemAlignment.Right; hint.ForeColor = Color.Firebrick; bar.Items.Add(hint);
@@ -36,7 +37,7 @@ namespace AutomaAt
 
             code.Font = CodeFont(); code.Dock = DockStyle.Fill;
             code.Edited += delegate { dirty = true; ShowTitle(); MarkUnused(); };
-            code.ImageClicked += EditImage;
+            code.ImageClicked += EditImage; code.OffsetOf = delegate(string n) { Point p; return offsets.TryGetValue(n, out p) ? p : (Point?)null; };
             logBox.Multiline = true; logBox.ReadOnly = true; logBox.ScrollBars = ScrollBars.Vertical; logBox.Dock = DockStyle.Bottom; logBox.Height = 170;
             logBox.BackColor = Color.FromArgb(32, 33, 36); logBox.ForeColor = Color.Gainsboro; logBox.Font = new Font(code.Font.FontFamily, 10.5f);
             images.Dock = DockStyle.Right; images.Width = 210; images.AutoScroll = true; images.FlowDirection = FlowDirection.TopDown; images.WrapContents = false; images.BackColor = Color.WhiteSmoke; images.Padding = new Padding(8);
@@ -45,6 +46,7 @@ namespace AutomaAt
 
             FormClosing += delegate(object o, FormClosingEventArgs e) { if (running || !ConfirmDiscard()) e.Cancel = true; };
             if (open != null) Shown += delegate { Try(delegate { Load(Runner.ResolveScript(open)); }); }; else SetText("from at import *\n\n");
+            Shown += delegate { BeginInvoke(new Action(FirstRun)); };
             Log("オートマ " + App.Version + "　まず「自己診断」、次に「開く」で .py を選んでください。");
             ShowTitle();
         }
@@ -117,7 +119,7 @@ namespace AutomaAt
         void ShowImages()
         {
             foreach (Control c in new List<Control>(Each(images))) c.Dispose();
-            images.Controls.Clear();
+            images.Controls.Clear(); offsets.Clear();
             Dictionary<string, Bitmap> d = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
             if (file == null) { code.SetImages(d); return; }
             string[] list = Directory.GetFiles(Path.GetDirectoryName(file), "*.png"); Array.Sort(list, StringComparer.OrdinalIgnoreCase);
@@ -126,7 +128,7 @@ namespace AutomaAt
                 string name = Path.GetFileName(p); Bitmap b;
                 try { using (MemoryStream ms = new MemoryStream(File.ReadAllBytes(p))) using (Bitmap raw = new Bitmap(ms)) b = new Bitmap(raw); }
                 catch (ArgumentException) { continue; }
-                d[name] = b;
+                d[name] = b; try { Point? o = Clue.Offset(Clue.Load(p)); if (o != null) offsets[name] = o.Value; } catch (ScriptError e) { Log("[注意] " + e.Message); }
                 PictureBox pic = new PictureBox(); pic.Image = b; pic.Width = images.Width - 45; pic.Height = Math.Min(90, Math.Max(30, b.Height + 6));
                 pic.SizeMode = b.Width > pic.Width || b.Height > pic.Height ? PictureBoxSizeMode.Zoom : PictureBoxSizeMode.CenterImage;
                 pic.BorderStyle = BorderStyle.FixedSingle; pic.BackColor = Color.White; pic.Cursor = Cursors.Hand; pic.Margin = new Padding(3, 3, 3, 0);
@@ -186,7 +188,7 @@ namespace AutomaAt
             if (ask && MessageBox.Show(this, names[0] + " をごみ箱へ移しますか？" + (Unused().Contains(names[0]) ? "" : "\nこの画像はコードで使われています。"), "オートマ", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK) return;
             Try(delegate
             {
-                foreach (string n in names) Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(Path.Combine(Path.GetDirectoryName(file), n), Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+                foreach (string img in names) foreach (string n in new string[] { img, Path.GetFileName(Clue.PathOf(img)) }) if (File.Exists(Path.Combine(Path.GetDirectoryName(file), n))) Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(Path.Combine(Path.GetDirectoryName(file), n), Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
                 Log(names.Count + " 個の画像をごみ箱へ移しました。");
             });
             ShowImages();
@@ -201,7 +203,8 @@ namespace AutomaAt
             {
                 bool caseOnly = string.Equals(to, name, StringComparison.OrdinalIgnoreCase);
                 if (!caseOnly && File.Exists(Path.Combine(dir, to))) throw new ScriptError(to + " は既にあります。別の名前にしてください。");
-                File.Move(Path.Combine(dir, name), Path.Combine(dir, to));
+                string j1 = Clue.PathOf(Path.Combine(dir, name)), j2 = Clue.PathOf(Path.Combine(dir, to)); if (!caseOnly && File.Exists(j2)) throw new ScriptError(Path.GetFileName(j2) + " は既にあります。別の名前にしてください。");
+                File.Move(Path.Combine(dir, name), Path.Combine(dir, to)); if (File.Exists(j1)) File.Move(j1, j2);
                 string stem = Path.GetFileNameWithoutExtension(name), after = Regex.Replace(code.Code, "([\"'])" + Regex.Escape(stem) + "\\.png\\1", delegate(Match m) { return m.Groups[1].Value + to + m.Groups[1].Value; }, RegexOptions.IgnoreCase);
                 if (after != code.Code) { code.ReplaceRange(0, code.Code.Length, after); Save(); } // ファイル名とコードがずれないよう、すぐ保存する
                 Log("名前を変えました: " + name + " → " + to);
@@ -230,19 +233,24 @@ namespace AutomaAt
         void CaptureImage(string fixedName)
         {
             if (running || (file == null && !Save())) return;
-            Rectangle vs = SystemInformation.VirtualScreen, sel = Rectangle.Empty; string label = null;
+            Rectangle vs = SystemInformation.VirtualScreen, sel = Rectangle.Empty; UiaItem part = null;
             Bitmap shot = Shoot(vs, delegate(Bitmap b) { using (Picker p = new Picker(b, vs)) { if (p.ShowDialog() == DialogResult.OK) sel = p.Selected; }
                 if (sel.Width < 4 || sel.Height < 4) return false;
-                if (fixedName == null) { Application.DoEvents(); UiaItem u = UiaItem.AtWithin(vs.X + sel.X + sel.Width / 2, vs.Y + sel.Y + sel.Height / 2, 1000); if (u != null) label = u.Name; }
+                if (fixedName == null) { Application.DoEvents(); part = UiaItem.AtWithin(vs.X + sel.X + sel.Width / 2, vs.Y + sel.Y + sel.Height / 2, 1000); }
                 return true; });
             if (shot == null) return;
             using (shot) using (Bitmap cut = shot.Clone(sel, PixelFormat.Format24bppRgb))
             {
-                string dir = Path.GetDirectoryName(file), name = fixedName ?? AskName(cut, dir, null, label);
+                string dir = Path.GetDirectoryName(file), name = fixedName ?? AskName(cut, dir, null, part == null ? null : part.Name);
                 if (name == null) return;
                 Try(delegate
                 {
-                    cut.Save(Path.Combine(dir, name), ImageFormat.Png);
+                    string full = Path.Combine(dir, name); cut.Save(full, ImageFormat.Png);
+                    if (fixedName == null) // 撮り直しなら、前の手がかりをそのまま使う
+                    {
+                        File.Delete(Clue.PathOf(full));
+                        if (part != null && part.Clue != null) Clue.Save(full, new JObj().Set("ui", part.Clue).Set("image", Clue.Image(0.85, 0, 0)));
+                    }
                     int n = Matcher.Find(Pixels.From(shot, 0, 0), Pixels.From(cut, 0, 0), 0.85).Count;
                     Log(name + " を保存しました（" + sel.Width + " x " + sel.Height + "）。" + (n > 1 ? "[注意] 似た場所が画面に " + n + " か所あります。押し間違いを防ぐため、周りの文字も含めて撮り直すのがおすすめです。" : "画面内で一意です。"));
                 });
@@ -258,16 +266,32 @@ namespace AutomaAt
             PatternExpr p = PatternExpr.Parse(code.Code, at); if (p == null) return;
             if (!code.Images.ContainsKey(p.Name)) { CaptureImage(p.Name); return; }
             if (p.Problem != null) { MessageBox.Show(this, p.Problem, "オートマ", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
-            string before = p.Build();
-            PatternDialog.State st = new PatternDialog.State(); st.Expr = p; st.Image = new Bitmap(code.Images[p.Name]);
+            string path = Path.Combine(Path.GetDirectoryName(file), p.Name), before = p.Build(); JObj clue = null; try { clue = Clue.Load(path); } catch (ScriptError e) { Log("[エラー] " + e.Message); }
+            JObj im = clue == null ? null : clue.Obj("image"); bool viaFile = im != null && p.Similar == null && p.Dx == 0 && p.Dy == 0; // コードに条件が書かれていなければ、手がかりファイルのほうを直す
+            if (viaFile) { p.Similar = im.ContainsKey("similar") ? (double)im["similar"] : 0.7; p.Dx = im.Int("dx"); p.Dy = im.Int("dy"); }
+            int dx0 = p.Dx, dy0 = p.Dy;
+            PatternDialog.State st = new PatternDialog.State(); st.Expr = p; st.HasClue = clue != null; st.Image = new Bitmap(code.Images[p.Name]);
             try
             {
                 while (true)
                 {
                     DialogResult r; using (PatternDialog d = new PatternDialog(st, Font)) r = d.ShowDialog(this);
+                    // 押す位置をずらしたら、部品名で探すときも同じだけずらす
+                    if (viaFile && r != DialogResult.Cancel)
+                    {
+                        JObj sh = clue.Obj("shift") ?? new JObj(); int a1 = sh.Int("dx") + p.Dx - im.Int("dx"), a2 = sh.Int("dy") + p.Dy - im.Int("dy");
+                        if (a1 != 0 || a2 != 0) clue["shift"] = new JObj().Set("dx", a1).Set("dy", a2); else clue.Remove("shift");
+                        im = Clue.Image(p.Similar ?? 0.7, p.Dx, p.Dy); clue["image"] = im; Clue.Save(path, clue); offsets[p.Name] = new Point(p.Dx, p.Dy); code.Invalidate();
+                    }
+                    if (r == DialogResult.Abort)
+                    {
+                        JObj copy = (JObj)Json.Parse(Json.Write(clue, -1)); using (ClueDialog d = new ClueDialog(p.Name, copy, new Host(Path.GetDirectoryName(file), Log), Font)) if (d.ShowDialog(this) == DialogResult.OK && d.Changed) { clue = copy; im = clue.Obj("image"); Clue.Save(path, clue); Log(Path.GetFileName(Clue.PathOf(path)) + " を直しました。"); }
+                        continue;
+                    }
+                    if (!viaFile && r != DialogResult.Cancel) { p.UiDx += p.Dx - dx0; p.UiDy += p.Dy - dy0; dx0 = p.Dx; dy0 = p.Dy; }
                     if (r == DialogResult.Retry) { CaptureImage(p.Name); return; }
-                    if (r == DialogResult.No) { string a = p.Build(); if (a != before) code.ReplaceRange(p.Start, p.End, a); RenameImage(p.Name); return; }
-                    if (r == DialogResult.OK) { string after = p.Build(); if (after != before) { code.ReplaceRange(p.Start, p.End, after); Log("書き換え: " + after); } return; }
+                    if (r == DialogResult.No) { string a = p.Build(); if (!viaFile && a != before) code.ReplaceRange(p.Start, p.End, a); RenameImage(p.Name); return; }
+                    if (r == DialogResult.OK) { string after = p.Build(); if (viaFile) Log(Path.GetFileName(Clue.PathOf(path)) + " に保存しました。"); else if (after != before) { code.ReplaceRange(p.Start, p.End, after); Log("書き換え: " + after); } return; }
                     if (r != DialogResult.Yes) return;
                     Bitmap shot = Shoot(SystemInformation.VirtualScreen, null); if (shot == null) continue;
                     if (st.Screen != null) st.Screen.Dispose();
@@ -351,6 +375,22 @@ namespace AutomaAt
                 Log(r.Outcome == Outcome.Ok ? "■ 正常終了" : r.Outcome == Outcome.Stopped ? "■ 中断" : "■ 失敗");
                 if (r.Line > 0) BeginInvoke(new Action(delegate { code.MarkError(r.Line); }));
             });
+        }
+        /// <summary>オートマ専用のChromeを開く。初めてならプロファイルを作る</summary>
+        void OpenBrowser()
+        {
+            if (running) return; bool first = !Cdp.HasProfile;
+            Thread t = new Thread(delegate()
+            {
+                try { Cdp.Get(true); Log(first ? "専用Chromeを用意しました。Chrome本体へのログイン（同期）は不要です。" : "専用Chromeにつながりました。"); }
+                catch (Exception e) { Log("[エラー] " + e.Message); }
+            });
+            t.IsBackground = true; t.Start();
+        }
+        void FirstRun()
+        {
+            if (Cdp.HasProfile) return;
+            if (MessageBox.Show(this, "ブラウザ操作用の「専用Chrome」を用意します。\n\n普段のChromeのログインやブックマークとは別になり、影響もありません。Chrome本体へのログイン（同期）は不要です。なお、Googleアカウントでのログインは、自動操作中のブラウザとして断られることがあります。\n\n今用意しますか？（後で「専用Chrome」ボタンからもできます）", "はじめに", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes) OpenBrowser();
         }
         void Diagnose() { if (!running) Background(delegate { SelfTest.Run(Log); }); }
 

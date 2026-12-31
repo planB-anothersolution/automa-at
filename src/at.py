@@ -11,6 +11,7 @@ WHEEL_DOWN = -1
 class Settings(object):
     MinSimilarity = 0.7      # .similar() を書かなかったときの既定値
     AutoWaitTimeout = 3.0    # 秒数を書かなかったときに待つ時間
+    Order = "dom,ui,image"   # 探す順番。XPath/CSS → UI Automation → 画像
 
 class Key(object):
     ENTER = "\n"; TAB = "\t"; ESC = "\x1b"; BACKSPACE = "\b"; DELETE = "\x7f"; SPACE = " "
@@ -49,24 +50,29 @@ class Location(object):
     def __repr__(self): return "Location(%d, %d)" % (self.x, self.y)
 
 class Pattern(object):
-    def __init__(self, image, _sim=None, _off=(0, 0)):
-        if isinstance(image, Pattern):
-            _sim, _off, image = image._sim, image._off, image._img
-        self._img = image; self._sim = _sim; self._off = _off
+    def __init__(self, image):
+        if isinstance(image, Pattern): self.__dict__.update(image.__dict__); return
+        self._img = image; self._sim = None; self._off = None; self._ui = None
+    def _with(self, **k):
+        p = Pattern(self); p.__dict__.update(k); return p
     def similar(self, value):
         if not 0 < value <= 1:
             raise ValueError("similar() は 0 より大きく 1 以下で指定してください")
-        return Pattern(self._img, value, self._off)
+        return self._with(_sim=value)
     def exact(self): return self.similar(0.99)
     def targetOffset(self, dx, dy=None):
         if dy is None: dx, dy = dx.x, dx.y
-        return Pattern(self._img, self._sim, (int(dx), int(dy)))
+        return self._with(_off=(int(dx), int(dy)))
+    def ui(self, name, kind="", dx=0, dy=0):
+        """UI Automationで、この名前の部品を探す（手がかりファイルより優先）"""
+        return self._with(_ui=(str(name), str(kind), int(dx), int(dy)))
     def getFilename(self): return self._img
-    def getTargetOffset(self): return Location(*self._off)
+    def getTargetOffset(self): return Location(*(self._off or (0, 0)))
     def __repr__(self):
         s = 'Pattern("%s")' % self._img
         if self._sim is not None: s += ".similar(%s)" % self._sim
-        if self._off != (0, 0): s += ".targetOffset(%d, %d)" % self._off
+        if self._off: s += ".targetOffset(%d, %d)" % self._off
+        if self._ui: s += ".ui(%r, %r)" % self._ui[:2]
         return s
 
 def _pat(p):
@@ -103,17 +109,28 @@ class Region(object):
         x, y, w, h = self._r()
         hits = _h.Search(p._img, sim, x, y, w, h, float(timeout))
         return [Match(m, p) for m in hits]
+    def _clued(self, p): return p._ui is not None or _h.HasClue(p._img)
+    def _locate(self, p, timeout, order):
+        u = p._ui or ("", "", 0, 0); o = p._off or (0, 0)
+        whole = isinstance(self, _All)
+        h = _h.Locate(p._img, -1.0 if p._sim is None else float(p._sim), p._off is not None, o[0], o[1], u[0], u[1], self.x, self.y, self.w, self.h, whole, float(timeout), order)
+        if h is None: return None
+        if p._ui and h.By == "ui": h.Dx += u[2]; h.Dy += u[3]
+        return Match(h, p, True)
     def _fail(self, p, timeout):
         p = _pat(p)
+        if self._clued(p): raise FindFailed("%s が %g 秒以内に1つに決まりませんでした。%s" % (p._img, timeout, _h.Why))
         need = Settings.MinSimilarity if p._sim is None else p._sim
         near = _h.Nearest(p._img, *self._r())
         raise FindFailed("%s が %g 秒以内に見つかりません（一番近い候補 %.2f / 必要 %.2f）" % (p._img, timeout, near, need))
     def exists(self, p, timeout=None):
         if timeout is None: timeout = Settings.AutoWaitTimeout
+        p = _pat(p)
+        if self._clued(p): return self._locate(p, timeout, Settings.Order)
         ms = self._search(p, timeout)
         if not ms: return None
         if len(ms) > 1:
-            _h.Log("[注意] %s の候補が %d か所あります。一番近いもの（%.3f）を使います。" % (_pat(p)._img, len(ms), ms[0].score))
+            _h.Log("[注意] %s の候補が %d か所あります。一番近いもの（%.3f）を使います。" % (p._img, len(ms), ms[0].score))
         return ms[0]
     def wait(self, p, timeout=None):
         if isinstance(p, (int, float)):
@@ -132,22 +149,36 @@ class Region(object):
         if timeout is None: timeout = Settings.AutoWaitTimeout
         import time
         end = time.time() + timeout
-        while self._search(p, 0):
+        p = _pat(p)
+        while (self._locate(p, 0, Settings.Order) if self._clued(p) else self._search(p, 0)):
             if time.time() >= end: return False
             _h.Sleep(0.1)
         return True
 
     # --- 操作 ---
-    def _point(self, t):
+    def _dom(self, t):
+        """専用Chromeの要素に決まったら、その Match を返す。違えば、決まった相手か元の t を返す"""
+        if isinstance(t, (str, Pattern)): t = self.wait(t)
+        return t, (t._hit if isinstance(t, Match) and t.by == "dom" else None)
+    def _point(self, t, order=None):
         if t is None:
             raise FindFailed("操作する相手がありません（None）。exists() の結果を確かめてください。")
-        if isinstance(t, (str, Pattern)): t = self.wait(t)
+        if isinstance(t, (str, Pattern)):
+            p = _pat(t)
+            if order and self._clued(p):
+                t = self._locate(p, Settings.AutoWaitTimeout, order)
+                if t is None: self._fail(p, Settings.AutoWaitTimeout)
+            else: t = self.wait(p)
+        if isinstance(t, Match) and t.by == "dom": raise TypeError("この操作は、画面の位置が必要です。wait() の結果ではなく、画像の名前を直接書いてください。")
         if isinstance(t, Region): t = t.getTarget()
         if not isinstance(t, Location): raise TypeError("ここには画像・Match・Region・Location を指定してください: %r" % (t,))
         return t
     def _click(self, args, button, count):
         t = args[0] if args else self
         mods = _mods(args[1]) if len(args) > 1 else ""
+        t, d = self._dom(t)
+        if d is not None:
+            _h.DomClick(d, button, count, mods); return 1
         p = self._point(t)
         _h.Click(p.x, p.y, button, count, mods)
         return 1
@@ -155,10 +186,13 @@ class Region(object):
     def doubleClick(self, *a): return self._click(a, "left", 2)
     def rightClick(self, *a): return self._click(a, "right", 1)
     def hover(self, *a):
-        p = self._point(a[0] if a else self); _h.Move(p.x, p.y); return 1
+        t, d = self._dom(a[0] if a else self)
+        if d is not None: _h.DomClick(d, "", 0, "")
+        else: p = self._point(t); _h.Move(p.x, p.y)
+        return 1
     mouseMove = hover
     def dragDrop(self, a, b):
-        a = self._point(a); b = self._point(b); _h.Drag(a.x, a.y, b.x, b.y); return 1
+        a = self._point(a, "ui,image"); b = self._point(b, "ui,image"); _h.Drag(a.x, a.y, b.x, b.y); return 1
     def wheel(self, *a):
         """wheel(方向, 回数) または wheel(相手, 方向, 回数)"""
         a = list(a)
@@ -169,22 +203,31 @@ class Region(object):
         if len(a) == 3 or (len(a) == 2 and _is_mods(a[1])): mods = _mods(a.pop())
         if len(a) == 2: self.click(a.pop(0))
         _h.Type(str(a[0]), mods); return 1
+    def select(self, p, text):
+        """選択欄（プルダウン）から、書いた文字の選択肢を選ぶ"""
+        t, d = self._dom(p)
+        if d is None: raise TypeError("select() は、専用Chromeで記録した選択欄にだけ使えます")
+        _h.DomSelect(d, str(text)); return 1
     def paste(self, *a):
         if len(a) == 2: self.click(a[0])
         _h.Paste(str(a[-1])); return 1
     def highlight(self, sec=1):
-        _h.Highlight(self.x, self.y, self.w, self.h, float(sec)); return self
+        if isinstance(self, Match) and self.by == "dom": _h.DomMark(self._hit, float(sec))
+        else: _h.Highlight(self.x, self.y, self.w, self.h, float(sec))
+        return self
     def text(self): return OCR.readText(self)
 
 class Match(Region):
-    def __init__(self, hit, pattern):
+    def __init__(self, hit, pattern, clued=False):
         Region.__init__(self, hit.X, hit.Y, hit.W, hit.H)
-        self.score = hit.Score; self._p = pattern
+        self.score = hit.Score; self._p = pattern; self._hit = hit; self._clued_hit = clued; self.by = hit.By
     def getScore(self): return self.score
     def getTarget(self):
-        dx, dy = self._p._off
-        return self.getCenter().offset(dx, dy)
+        if self._p._off and not self._clued_hit: return self.getCenter().offset(*self._p._off)
+        return self.getCenter().offset(self._hit.Dx, self._hit.Dy)
     def __repr__(self): return "Match(%d, %d, %d, %d) score=%.3f" % (self.x, self.y, self.w, self.h, self.score)
+
+class _All(Region): pass  # 範囲を決めない検索（全モニターと専用Chrome）
 
 class Screen(Region):
     def __init__(self, n=0):
@@ -199,7 +242,7 @@ class OCR(object):
         raise NotImplementedError("OCRはまだ未対応です（今後の版で追加予定）")
 
 # --- Region を付けずに書いたときは、全モニターが対象 ---
-def _all(): return Region(*_h.ScreenRect(-1))
+def _all(): return _All(*_h.ScreenRect(-1))
 def find(p): return _all().find(p)
 def findAll(p): return _all().findAll(p)
 def wait(p, timeout=None): return _all().wait(p, timeout)
@@ -218,6 +261,8 @@ def paste(*a): return _all().paste(*a)
 def keyDown(k): _h.KeyDown(k)
 def keyUp(k): _h.KeyUp(k)
 def exit(code=0): raise SystemExit(code)
+def select(p, text): return _all().select(p, text)
+def openChrome(url): _h.OpenChrome(str(url))
 def sleep(sec): _h.Sleep(float(sec))
 def popup(msg, title="オートマ"): _h.Popup(str(msg), title)
 def type(*a): return _all().type(*a)
