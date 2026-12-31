@@ -3,7 +3,7 @@
 # オートマ（automa-at）
 
 毎日くり返しているクリックや入力を、代わりにやってくれるWindowsアプリです。
-**いつもどおりに操作して見せるだけ**で、手順ができあがります。
+**いつもどおりに操作して見せるだけ**で、「シナリオ」ができあがります。シナリオは、オートマに任せる仕事1つ分の手順です。
 
 ![コマンドをつかんでコードへ運び、フロー表示に切り替える様子](docs/images/demo.gif)
 
@@ -15,7 +15,7 @@
 
 ## できること
 
-### 1. 見せるだけで、手順になる
+### 1. 見せるだけで、シナリオになる
 
 「記録」を押して、いつもどおりクリックするだけ。押した場所の画像と手順が、自動で並びます。
 
@@ -28,7 +28,7 @@
 
 ### 3. コードが読めなくても、中身がわかる
 
-ボタン1つで、同じ手順がフローチャートになります。文は業務の言葉、押す場所は画像で出ます。
+ボタン1つで、同じシナリオがフローチャートになります。文は業務の言葉、押す場所は画像で出ます。
 
 ![フロー表示。条件が、はいといいえに分かれている](docs/images/flow.png)
 
@@ -45,17 +45,63 @@ Webページなら要素の名前や表の見出しで、Windowsアプリなら�
 
 ![押す位置を直す画面。今の画面で試すこともできる](docs/images/edit.png)
 
+### 6. 何を手がかりに探すのか、見て直せる
+
+RPAで気になるのは「画面が少し変わっただけで止まらないか」です。
+たとえば、同じ「開く」ボタンが9個並ぶ表で、東京支店の3月を押して記録すると、オートマは「上から何番目」ではなく**「東京支店」の行と「3月」の列が交わる所**と覚えます。
+
+![9個並んだ「開く」ボタンの1つを記録し、その手がかりを開いた画面。表の「東京支店」行と「3月」列と書かれ、XPathの横に「1つに決まる」と出ている](docs/images/clue.png)
+
+- **上から順に試す**： XPath・CSS・Windowsの部品名、最後に画像。1つに決まらないものは使わず、次へ進みます。表の中は同じ見た目が並ぶので、画像には頼りません
+- **その場で試せる**： 「今の画面で試す」で、1つに決まるかどうかがわかります
+- **自分で直せる**： 追加、修正、順番の入れ替えもこの画面で。手がかりは画像の隣のJSONに残るので、変更の履歴も追えます
+
+行が増えても、並びが変わっても、見出しが同じなら見つかります。見出しそのものが変わったときは、別の行を押さずに止まるので、手がかりを直してください。
+
+## ほかのRPAと比べると
+
+ふだんの画面操作でよく使う機能は、主なRPA製品とおおむね重なります。
+
+| | オートマ | WinActor | UiPath | Automation Anywhere | OculiX |
+|---|:---:|:---:|:---:|:---:|:---:|
+| 操作の記録 | ○ | ○ | ○ | ○ | ○ |
+| 画像で探して押す | ○ | ○ | ○ | ○ | ○ |
+| Webの要素で探す | ○ | ○ | ○ | ○ | — |
+| Windowsの部品で探す | ○ | ○ | ○ | ○ | — |
+| フロー表示 | ○ | ○ | ○ | ○ | — |
+| 文字の読み取り（OCR） | — | △ 連携 | ○ | ○ | ○ |
+| Excelの操作 | △ CSVのみ | ○ | ○ | ○ | — |
+| 予約実行・集中管理 | — | ○ 管理製品 | ○ 管理製品 | ○ 管理製品 | — |
+
+○ 対応　△ 一部、または別製品との連携　— 未対応、または公式の資料で確認できなかったもの
+
+1台のPCで画面操作を任せるなら、オートマでも多くをまかなえます。OCRやExcelの直接操作、何台ものPCをまとめた管理、メーカーのサポートが必要なら、製品版が向いています。
+
+<details>
+<summary>調べた資料と注意</summary>
+
+2026年12月に、公開されている資料で調べました。機能の有無だけを並べたもので、使いやすさや精度の比較ではありません。製品の版や契約によって違うことがあります。
+
+- WinActor： [操作記録機能](https://www.scsk.jp/sp/winactor/feature/record/)、[FAQ](https://winactor.com/faq-winactor/)、[WinDirectorの紹介](https://winactor.com/document/WinActorLounge_NTTdata_WinDirector_20180718.pdf)
+- UiPath： [記録の種類](https://docs.uipath.com/studio/docs/about-recording-types)、[自動化の設計](https://docs.uipath.com/studio/docs/designing-automations)、[画面の構成](https://docs.uipath.com/studio/v2022.4/docs/the-user-interface)
+- Automation Anywhere： [Universal Recorder](https://docs.automationanywhere.com/bundle/enterprise-v2019/page/enterprise-cloud/topics/aae-client/bot-creator/using-the-workbench/cloud-using-the-recorder.html)、[探し方の条件](https://docs.automationanywhere.com/bundle/enterprise-v2019/page/search-criteria-the-recorder-package.html)、[アクション](https://docs.automationanywhere.com/bundle/enterprise-v2019/page/enterprise-cloud/topics/aae-client/bot-creator/using-the-workbench/cloud-commands-panel.html)
+- OculiX： [公式リポジトリ](https://github.com/oculix-org/Oculix)
+
+製品名は各社の商標または登録商標です。オートマは、これらの製品や会社とは関係ありません。間違いに気づいたら、Issueで教えてください。
+
+</details>
+
 ## 安心して使うために
 
 - **いつでも止まる**： <kbd>Shift</kbd> + <kbd>Alt</kbd> + <kbd>C</kbd>
 - **キーボードの監視はしない**： 記録中の文字は、専用の欄に自分で入れたものだけ
 - **オートマ自身は、外部へデータを送らない**： 開いたWebページとの通信と、マイクのボタンから使うWindowsの音声入力は別です
 - **インストールも管理者権限も不要**： フォルダを消せば本体は残りません（専用Chromeのデータは `%LOCALAPPDATA%\automa-at`）
-- **中身はすべて見える**： 手順は普通のPythonの文、アプリのソースもこのリポジトリにあります
+- **中身はすべて見える**： シナリオは普通のPythonの文、アプリのソースもこのリポジトリにあります
 
 > [!IMPORTANT]
 > 操作の記録や自動入力をするため、セキュリティソフトに止められることがあります。職場では、使う前に担当部門の承認を受けてください。
-> パスワードは手順に書かないでください。
+> パスワードはシナリオに書かないでください。
 
 ## はじめかた
 
@@ -71,11 +117,11 @@ Windows 10 / 11 で動きます。Python や Visual Studio は要りません。
 
 | | |
 |---|---|
-| [`manual.html`](manual.html) | 画面写真つきの使い方、全6ページ。ダウンロードして開くか、アプリで <kbd>F1</kbd> |
+| [`manual.html`](manual.html) | 画面写真つきの使い方、全7ページ。ダウンロードして開くか、アプリで <kbd>F1</kbd> |
 | [リファレンス](docs/reference.md) | 命令の一覧、探し方の仕組み、制限、ソースの構成 |
 
 ## 今の状態
 
-開発中です（v0.10.0）。画像の文字を読み取る機能（OCR）と、Excelの直接操作にはまだ対応していません。CSVは読み書きできます。
+開発中です（v0.10.1）。画像の文字を読み取る機能（OCR）と、Excelの直接操作にはまだ対応していません。CSVは読み書きできます。
 
 画面写真は見本のシナリオを使った、開発環境でのものです。書体や窓の枠は、実際の画面と少し違います。
