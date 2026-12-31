@@ -97,11 +97,11 @@ namespace AutomaAt
         /// <summary>運んでいる間、入る場所を見せる。エディタの外なら消す</summary>
         public bool ShowDrop(Point screen, string name)
         {
-            Point m = PointToClient(screen); bool inside = !readOnly && ClientRectangle.Contains(m); if (inside) { if (m.Y < ch) Scroll(vs, vs.Value - ch / 2); else if (m.Y > ViewH - ch) Scroll(vs, vs.Value + ch / 2); }
+            Point m = PointToClient(screen); bool inside = !readOnly && Visible && ClientRectangle.Contains(m); if (inside) { if (m.Y < ch) Scroll(vs, vs.Value - ch / 2); else if (m.Y > ViewH - ch) Scroll(vs, vs.Value + ch / 2); }
             spot = inside ? SpotAt(m) : null; spotName = name; Invalidate(); return inside;
         }
         public void HideDrop() { if (spot != null) { spot = null; Invalidate(); } }
-        public bool Drop(Point screen, string[] lines) { Point m = PointToClient(screen); spot = null; Invalidate(); if (readOnly || !ClientRectangle.Contains(m)) return false; Put(SpotAt(m), lines, null); return true; }
+        public bool Drop(Point screen, string[] lines) { Point m = PointToClient(screen); spot = null; Invalidate(); if (readOnly || !Visible || !ClientRectangle.Contains(m)) return false; Put(SpotAt(m), lines, null); return true; }
         /// <summary>line行目（1始まり）の上か下に入れる。0ならカーソルの所、範囲を選んでいてブロックなら選んだ行を包む</summary>
         public void InsertCommand(string[] lines, int line, bool above, bool last)
         {
@@ -113,6 +113,10 @@ namespace AutomaAt
             int lo, hi, want = Lead(t); if (!above && Regex.IsMatch(t, ":\\s*(#.*)?$")) want += 4; if (last) want = 0; if (s.Over && Holder(RowText(s.Row))) want = Lead(RowText(s.Row)); else if (t.Trim().Length == 0) { int p = n; while (p > 0 && RowText(p).Trim().Length == 0) p--; want = t.Length > 0 ? t.Length : 0; }
             Depths(s.Row, s.Over, out lo, out hi); s.Indent = Math.Max(lo, Math.Min(hi, want)); Put(s, lines, null); Focus();
         }
+        /// <summary>フローの線の上に落としたとき：line行目（0始まり）の前へ、決まった字下げで入れる。passがあれば置き換える</summary>
+        public void InsertAt(int line, int indent, int pass, string[] lines) { if (readOnly) return; Spot s = new Spot(); s.Over = pass >= 0 && pass < rows.Count; s.Row = s.Over ? pass : Math.Min(line, rows.Count); if (!s.Over && s.Row == rows.Count - 1 && RowText(s.Row).Trim().Length == 0) s.Over = true; s.Indent = indent; Put(s, lines, null); }
+        public int Line { get { return RowOf(caret); } }
+        public void GoLine(int line) { if (line < 0 || line >= rows.Count) return; Row r = rows[line]; caret = anchor = r.Start + r.Len; KeepVisible(); }
         void Wrap(int a, int b, string[] lines)
         {
             int min = int.MaxValue; for (int i = a; i <= b; i++) if (RowText(i).Trim().Length > 0) min = Math.Min(min, Lead(RowText(i))); if (min == int.MaxValue) return; List<string> all = new List<string>(); bool done = false;

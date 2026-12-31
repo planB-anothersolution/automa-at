@@ -125,6 +125,7 @@ namespace AutomaAt
             { "log", "M4 5 L20 5 L20 16 L11 16 L7 20 L7 16 L4 16 Z;M8 9 L16 9;M8 12 L13 12" }, { "equal", "M5 9 L19 9;M5 15 L19 15" }, { "extract", "M12 3 L12 14;M7.5 9.5 L12 14 L16.5 9.5;M4 15 L4 20 L20 20 L20 15" }, { "table", "M3.5 5 L20.5 5 L20.5 19 L3.5 19 Z;M3.5 10 L20.5 10;M9.5 5 L9.5 19" }, { "file", "M13.5 3 L6 3 L6 21 L18 21 L18 7.5 Z;M13.5 3 L13.5 7.5 L18 7.5;M9 12 L15 12;M9 16 L15 16" }, { "camera", "M3.5 7.5 L8 7.5 L9.5 5 L14.5 5 L16 7.5 L20.5 7.5 L20.5 19 L3.5 19 Z;O12 13 3.4" }, { "calendar", "M4 5.5 L20 5.5 L20 20 L4 20 Z;M4 10 L20 10;M8 3 L8 7;M16 3 L16 7" },
             { "link", "M10 14 L14 10;M11 7 L13 5 C17 1.5 22 6.5 18.5 10.5 L16.5 12.5;M13 17 L11 19 C7 22.5 2 17.5 5.5 13.5 L7.5 11.5" }, { "code", "M8 6 L2.5 12 L8 18;M16 6 L21.5 12 L16 18" }, { "app", "M4 4 L10.5 4 L10.5 10.5 L4 10.5 Z;M13.5 4 L20 4 L20 10.5 L13.5 10.5 Z;M4 13.5 L10.5 13.5 L10.5 20 L4 20 Z;M13.5 13.5 L20 13.5 L20 20 L13.5 20 Z" }, { "window", "M3.5 5 L20.5 5 L20.5 19 L3.5 19 Z;M3.5 9 L20.5 9" },
             { "mic", "M9 6 C9 2 15 2 15 6 L15 11 C15 15 9 15 9 11 Z;M5.5 11 C5.5 20 18.5 20 18.5 11;M12 17.8 L12 21" }, { "right", "M9 5 L16 12 L9 19" }, { "fold", "M5 9 L12 16 L19 9" }, { "blocks", "M3.5 4 L13 4 L13 9 L3.5 9 Z;M8 12 L20.5 12 L20.5 17 L8 17 Z;M5.5 9 L5.5 14.5 L8 14.5" },
+            { "share", "M12 15 L12 3.5;M7.5 8 L12 3.5 L16.5 8;M7.5 11 L5 11 L5 20.5 L19 20.5 L19 11 L16.5 11" }, { "fit", "M3.5 5 L3.5 19;M20.5 5 L20.5 19;M7 12 L17 12;M9.5 9 L6.5 12 L9.5 15;M14.5 9 L17.5 12 L14.5 15" },
             { "plus", "M12 5 L12 19;M5 12 L19 12" }, { "minus", "M5 12 L19 12" }, { "check", "M5 12.5 L10 17.5 L19.5 7" }, { "close", "M6 6 L18 18;M18 6 L6 18" },
             { "up", "M12 19 L12 5;M6 11 L12 5 L18 11" }, { "down", "M12 5 L12 19;M6 13 L12 19 L18 13" },
             { "info", "O12 12 9;M12 11 L12 16.5;D12 7.6 1.1" }, { "warn", "M12 3.5 L21.5 20 L2.5 20 Z;M12 9.5 L12 14.5;D12 17.2 1" }, { "ask", "O12 12 9;M9.3 9.5 C9.3 6.2 14.7 6.2 14.7 9.5 C14.7 11.7 12 11.7 12 14;D12 16.9 1.1" }
@@ -272,6 +273,7 @@ namespace AutomaAt
         }
         public string Note { set { note = value; Invalidate(); } }
         public Pill Tool(string icon) { Pill p = new Pill("", icon, Look.Plain, Ui.Blue); tools.Add(p); Controls.Add(p); p.BringToFront(); Place(); return p; }
+        public void Head(Control c) { Controls.Add(c); c.BringToFront(); c.Location = new Point(Ui.S(10), Ui.S(6)); }
         void Place() { int x = Width - Ui.S(6); for (int i = tools.Count - 1; i >= 0; i--) { x -= tools[i].Width; tools[i].Location = new Point(x, Ui.S(5)); x -= Ui.S(2); } }
         protected override void OnResize(EventArgs e) { base.OnResize(e); if (tools != null) Place(); }
         protected override void OnPaintBackground(PaintEventArgs e) { e.Graphics.Clear(Parent == null ? Ui.Back : Parent.BackColor); Ui.Box(e.Graphics, new RectangleF(0, 0, Width, Height), Ui.S(12), Color.White, edge, Math.Max(1, Ui.K)); }

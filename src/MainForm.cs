@@ -12,7 +12,7 @@ namespace AutomaAt
 {
     internal sealed class MainForm : Form
     {
-        readonly CodeEditor code = new CodeEditor(); readonly LogView logBox = new LogView(); readonly Gallery images = new Gallery(); readonly StatusBar status = new StatusBar(); readonly Palette cmds; int imageNo;
+        readonly CodeEditor code = new CodeEditor(); readonly LogView logBox = new LogView(); readonly Gallery images = new Gallery(); readonly StatusBar status = new StatusBar(); readonly FlowView flow = new FlowView(); readonly Switch view = new Switch("コード", "フロー"); readonly List<Pill> flowTools = new List<Pill>(); readonly Palette cmds; int imageNo;
         readonly Panel bar = new Panel(); readonly Card pics; readonly ToolTip tip = new ToolTip(); readonly List<Control> left = new List<Control>(), right = new List<Control>();
         readonly Dictionary<string, Point> offsets = new Dictionary<string, Point>(StringComparer.OrdinalIgnoreCase); string file; bool dirty, running; ContextMenuStrip menu;
 
@@ -30,17 +30,21 @@ namespace AutomaAt
             Icon_(right, "web", "専用Chromeを開く", OpenBrowser); Icon_(right, "pulse", "自己診断", Diagnose); Icon_(right, "ask", "使い方 (F1)", Manual);
             bar.Height = Ui.S(54); bar.BackColor = Ui.Back; bar.Dock = DockStyle.Top; bar.Resize += delegate { PlaceBar(); };
 
-            code.Font = CodeFont(); code.Edited += delegate { dirty = true; ShowTitle(); MarkUnused(); }; code.Moved += delegate { status.Place = code.Place; };
+            code.Font = CodeFont(); code.Edited += delegate { if (Flowing) flow.Reload(); dirty = true; ShowTitle(); MarkUnused(); }; code.Moved += delegate { status.Place = code.Place; };
             code.ImageClicked += EditImage; code.OffsetOf = delegate(string n) { Point p; return offsets.TryGetValue(n, out p) ? p : (Point?)null; };
             images.Empty = "まだ画像はありません。\n「撮る」か「記録」で追加できます。"; images.Opened += Insert;
-            images.Moving += delegate(string n, Point p) { code.ShowDrop(p, "click " + n); }; images.Dropped += delegate(string n, Point p) { code.Drop(p, new string[] { "click(\"" + n + "\")" }); };
-            cmds = new Palette(tip); cmds.Moving += delegate(Cmd c, Point p) { code.ShowDrop(p, c.Name); }; cmds.Canceled += code.HideDrop; cmds.Voice += delegate { try { Native.Type("h", "\ue023", delegate { }); } catch (ScriptError e) { Log("[エラー] " + e.Message); } };
-            cmds.Dropped += delegate(Cmd c, Point p) { string[] l = NewLines(c, null); if (!code.Drop(p, l)) code.HideDrop(); }; cmds.Chosen += AddCommand;
+            images.Moving += delegate(string n, Point p) { Carry(p, "click " + n); }; images.Dropped += delegate(string n, Point p) { Land(p, new string[] { "click(\"" + n + "\")" }); };
+            cmds = new Palette(tip); cmds.Moving += delegate(Cmd c, Point p) { Carry(p, c.Name); }; cmds.Canceled += delegate { code.HideDrop(); flow.HideDrop(); }; cmds.Voice += delegate { try { Native.Type("h", "\ue023", delegate { }); } catch (ScriptError e) { Log("[エラー] " + e.Message); } };
+            cmds.Dropped += delegate(Cmd c, Point p) { Land(p, NewLines(c, null)); }; cmds.Chosen += AddCommand;
             images.MenuWanted += delegate(string n) { ContextMenuStrip m = Ui.Menu(); Ui.Item(m, "コードに入れる", delegate { Insert(n); }); Ui.Item(m, "名前を変える", delegate { RenameImage(n); }); m.Items.Add(new ToolStripSeparator()); Ui.Item(m, "ごみ箱へ", delegate { Recycle(new string[] { n }, true); }); if (menu != null) menu.Dispose(); menu = m; m.Show(Cursor.Position); };
 
-            Card edit = new Card(null, code), log = new Card("ログ", logBox); pics = new Card("画像", images);
+            Panel both = new Panel(); both.BackColor = Color.White; code.Dock = flow.Dock = DockStyle.Fill; flow.Visible = false; both.Controls.Add(code); both.Controls.Add(flow);
+            flow.Source = delegate { return code.Code; }; flow.Pictures = delegate { return code.Images; }; flow.Picked += delegate(int n) { code.GoLine(n); }; flow.Opened += delegate(int n) { view.Index = 0; code.GoLine(n); code.Focus(); };
+            Card edit = new Card("", both), log = new Card("ログ", logBox); pics = new Card("画像", images);
             edit.Dock = DockStyle.Fill; pics.Dock = DockStyle.Right; pics.Width = Ui.S(230); log.Dock = DockStyle.Bottom; log.Height = Ui.S(220); status.Dock = DockStyle.Bottom;
             Card pal = new Card("コマンド", cmds); pal.Dock = DockStyle.Left; pal.Width = Ui.S(250); Splitter s3 = new Splitter(); s3.Dock = DockStyle.Left; s3.Width = Ui.S(10); s3.BackColor = Ui.Back; s3.MinSize = Ui.S(180); s3.MinExtra = Ui.S(200); side.Click += delegate { side.Checked = !side.Checked; pal.Visible = s3.Visible = side.Checked; };
+            edit.Head(view); view.Changed += delegate { ShowView(); }; tip.SetToolTip(view, "コードとフローを切り替える (Ctrl+E)");
+            Tool(edit, "minus", "小さく (Ctrl+ホイール)", delegate { flow.Step(-1); }); Tool(edit, "plus", "大きく (Ctrl+ホイール)", delegate { flow.Step(1); }); Tool(edit, "fit", "幅に合わせる", flow.FitWidth); Tool(edit, "share", "確認用のページを書き出す（画像と手順の一覧つき）", ExportFlow);
             Hint(pics.Tool("clean"), "使っていない画像の整理", CleanImages); Hint(log.Tool("copy"), "ログをすべてコピー", logBox.CopyAll); Hint(log.Tool("trash"), "ログを消去", logBox.Clear);
             Panel mid = new Panel(); mid.Dock = DockStyle.Fill; mid.BackColor = Ui.Back; mid.Padding = new Padding(Ui.S(12), 0, Ui.S(12), 0);
             Splitter s1 = new Splitter(), s2 = new Splitter(); s1.Dock = DockStyle.Bottom; s2.Dock = DockStyle.Right; s1.Height = s2.Width = Ui.S(10); s1.BackColor = s2.BackColor = Ui.Back; s1.MinSize = s2.MinSize = Ui.S(110); s1.MinExtra = s2.MinExtra = Ui.S(120);
@@ -51,6 +55,30 @@ namespace AutomaAt
             Shown += delegate { code.Focus(); BeginInvoke(new Action(FirstRun)); };
             Log("オートマ " + App.Version + "　「記録」で操作をコードにするか、左のコマンドをコードへ運んでください。");
             ShowTitle(); status.Place = code.Place;
+        }
+
+        // ---- フロー ----
+        bool Flowing { get { return view.Index == 1; } }
+        void Tool(Card c, string icon, string text, Action a) { Pill p = c.Tool(icon); Hint(p, text, a); p.Visible = false; flowTools.Add(p); }
+        void ShowView()
+        {
+            bool f = Flowing; if (f) { flow.Selected = code.Line; } flow.Visible = f; code.Visible = !f; if (f) flow.Reload(); foreach (Pill p in flowTools) p.Visible = f; if (f) flow.Focus(); else code.Focus();
+        }
+        void Carry(Point p, string name) { if (Flowing) flow.ShowDrop(p, name); else code.ShowDrop(p, name); }
+        void Land(Point p, string[] lines)
+        {
+            if (running) { flow.HideDrop(); code.HideDrop(); return; } if (!Flowing) { if (!code.Drop(p, lines)) code.HideDrop(); return; }
+            FlowChart.Spot s = flow.TakeDrop(p); if (s == null) return; code.InsertAt(s.Line, s.Indent, s.Pass, lines); flow.Selected = code.Line;
+        }
+        /// <summary>業務を知っている人に見てもらうための、1枚のHTML</summary>
+        void ExportFlow()
+        {
+            if (running) return; string name = file == null ? "無題" : Path.GetFileNameWithoutExtension(file);
+            using (SaveFileDialog d = new SaveFileDialog())
+            {
+                d.Title = "確認用のページを書き出す"; d.FileName = name + "_フロー.html"; d.Filter = "Webページ (*.html)|*.html"; d.InitialDirectory = Home(); if (d.ShowDialog(this) != DialogResult.OK) return;
+                Try(delegate { File.WriteAllText(d.FileName, flow.Chart.Html(name), new UTF8Encoding(false)); Log("確認用のページを書き出しました: " + d.FileName); Log("[注意] 画像やコードの中の文字も入っています。渡す前に、見せてよい内容か確かめてください。"); });
+            }
         }
 
         /// <summary>コマンドの行を作る。画像の所には、まだ使っていない名前を入れる（クリックすると撮れる）</summary>
@@ -92,12 +120,15 @@ namespace AutomaAt
             catch (Exception e) { if (e is ScriptError || e is IOException || e is UnauthorizedAccessException) { Log("[エラー] " + e.Message); Ui.Tell(this, e.Message, "うまくいきませんでした", true); } else throw; }
         }
         void ShowTitle() { Text = (dirty ? "* " : "") + (file == null ? "無題" : Path.GetFileName(file)) + " - オートマ " + App.Version; }
-        void SetText(string t) { code.SetCode(t); dirty = false; }
+        void SetText(string t) { code.SetCode(t); dirty = false; flow.Forget(); }
 
         protected override bool ProcessCmdKey(ref Message m, Keys k)
         {
             if (k == Keys.F1) { Manual(); return true; }
             if (k == Keys.F5) { RunScript(); return true; }
+            if (k == (Keys.Control | Keys.E)) { view.Index = 1 - view.Index; return true; }
+            if (Flowing && k == (Keys.Control | Keys.Z)) { code.Undo(); return true; }
+            if (Flowing && k == (Keys.Control | Keys.Y)) { code.Redo(); return true; }
             if (k == (Keys.Control | Keys.K)) { cmds.FocusBox(); return true; }
             if (k == (Keys.Control | Keys.S)) { Save(); return true; }
             if (k == (Keys.Control | Keys.N)) { NewFile(); return true; }
@@ -152,7 +183,7 @@ namespace AutomaAt
         {
             images.Items.Clear(); offsets.Clear();
             Dictionary<string, Bitmap> d = new Dictionary<string, Bitmap>(StringComparer.OrdinalIgnoreCase);
-            if (file == null) { code.SetImages(d); pics.Note = ""; images.Refill(); return; }
+            if (file == null) { code.SetImages(d); pics.Note = ""; images.Refill(); if (Flowing) flow.Reload(); return; }
             string[] list = Directory.GetFiles(Path.GetDirectoryName(file), "*.png"); Array.Sort(list, StringComparer.OrdinalIgnoreCase);
             foreach (string p in list)
             {
@@ -162,7 +193,7 @@ namespace AutomaAt
                 d[name] = b; try { Point? o = Clue.Offset(Clue.Load(p)); if (o != null) offsets[name] = o.Value; } catch (ScriptError e) { Log("[注意] " + e.Message); }
                 Gallery.Item g = new Gallery.Item(); g.Name = name; g.Image = b; images.Items.Add(g);
             }
-            code.SetImages(d); pics.Note = list.Length > 0 ? images.Items.Count + " 個" : ""; images.Refill(); MarkUnused();
+            code.SetImages(d); pics.Note = list.Length > 0 ? images.Items.Count + " 個" : ""; images.Refill(); MarkUnused(); if (Flowing) flow.Reload();
         }
         // ---- 名前と整理 ----
         /// <summary>どのスクリプトからも使われていない画像。同じフォルダの他の .py も見る</summary>
@@ -382,7 +413,7 @@ namespace AutomaAt
         void RunScript()
         {
             if (running || !Save()) return;
-            code.ClearError();
+            code.ClearError(); flow.Error = -1;
             Log("▶ " + Path.GetFileName(file) + "  " + DateTime.Now.ToString("HH:mm:ss"));
             WarnIdle();
             string target = file;
@@ -390,7 +421,7 @@ namespace AutomaAt
             {
                 RunResult r = new Runner(target, Log).Run();
                 Log(r.Outcome == Outcome.Ok ? "■ 正常終了" : r.Outcome == Outcome.Stopped ? "■ 中断" : "■ 失敗");
-                if (r.Line > 0) BeginInvoke(new Action(delegate { code.MarkError(r.Line); }));
+                if (r.Line > 0) BeginInvoke(new Action(delegate { code.MarkError(r.Line); flow.Error = r.Line - 1; }));
             });
         }
         /// <summary>オートマ専用のChromeを開く。初めてならプロファイルを作る</summary>
