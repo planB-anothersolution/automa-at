@@ -110,6 +110,7 @@ namespace AutomaAt
         [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int w, int hh, uint flags);
         /// <summary>その点にある窓が、どのプロセスのものか</summary>
+        public static int ProcessOf(IntPtr h) { uint id; GetWindowThreadProcessId(h, out id); return (int)id; }
         public static int ProcessAt(Point p) { POINT q; q.X = p.X; q.Y = p.Y; uint id; IntPtr h = WindowFromPoint(q); if (h == IntPtr.Zero) return 0; GetWindowThreadProcessId(h, out id); return (int)id; }
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, System.Text.StringBuilder s, int max);
         [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);

@@ -15,8 +15,8 @@ namespace AutomaAt
         public bool Block { get { return Code.IndexOf("pass", StringComparison.Ordinal) >= 0; } }
         Cmd(string g, string i, string n, string w, string h, string c) { Group = g; Icon = i; Name = n; Words = w.Split(' '); Help = h; Code = c; }
 
-        public static readonly string[] Groups = { "操作", "待つ", "分岐・繰り返し", "知らせる・止める", "データ", "ブラウザ", "アプリ・窓" };
-        public static Color Hue(string g) { int i = Array.IndexOf(Groups, g); return new Color[] { Ui.Blue, Ui.Amber, Ui.Green, Ui.Red, Ui.Green, Ui.Blue, Ui.Amber }[i]; }
+        public static readonly string[] Groups = { "操作", "待つ", "分岐・繰り返し", "知らせる・止める", "データ", "Excel", "ブラウザ", "アプリ・窓" };
+        public static Color Hue(string g) { int i = Array.IndexOf(Groups, g); return new Color[] { Ui.Blue, Ui.Amber, Ui.Green, Ui.Red, Ui.Green, Ui.Green, Ui.Blue, Ui.Amber }[i]; }
 
         public static readonly List<Cmd> All = new List<Cmd>
         {
@@ -69,12 +69,22 @@ namespace AutomaAt
             new Cmd("データ", "camera", "スクリーンショット", "スクリーンショット スクショ 画面を保存 証跡", "画面全体を、日時つきの名前で「結果」フォルダに残します。", "screenshot(\"結果/画面_\" + now(\"%Y%m%d_%H%M%S\") + \".png\")"),
             new Cmd("データ", "calendar", "今の日時", "今の日時 日付 日時 今日 時刻", "形は %Y=年 %m=月 %d=日 %H=時 %M=分 %S=秒 で決められます。", "value = now(\"%Y/%m/%d\")"),
 
+            new Cmd("Excel", "table", "Excelを開く", "Excelを開く エクセルを開く ブックを開く", "このあと book で読み書きします。画面には出ません。見せるなら show=True、なければ作るなら create=True を付けます。", "book = openExcel({t:一覧.xlsx})"),
+            new Cmd("Excel", "loop", "Excelの行ごとに繰り返す", "Excelの行ごと エクセルの行ごと Excelを繰り返す エクセルを繰り返す シートの行", "先に「Excelを開く」を入れます。1行目を見出しとして、row[\"列名\"] で中身を使えます。", "for row in book.rows():\n    pass  # row[\"列名\"] で、その行の値を使う"),
+            new Cmd("Excel", "edit", "その行に書く", "その行に書く Excelの行に書く エクセルの行に書く 行に書き込む 結果を書き込む 済を書く", "「Excelの行ごとに繰り返す」の中で使います。その行の、書いた列名の欄に入れます。", "book.set(row, {t:結果}, \"済\")"),
+            new Cmd("Excel", "extract", "セルを読む", "セルを読む セルの値 エクセルを読む Excelを読む", "B2 のように場所を書きます。別のシートなら book.get(\"シート名\", \"B2\") です。", "value = book.get({t:B2})"),
+            new Cmd("Excel", "edit", "セルに書く", "セルに書く セルに入れる エクセルに書く Excelに書く", "B2 のように場所を書きます。001 や =… は、文字のまま入ります。", "book.set({t:B2}, value)"),
+            new Cmd("Excel", "table", "Excelに1行追加", "Excelに追加 エクセルに追加 Excelに1行 エクセルに1行", "表のいちばん下に足します。列名は、シートの見出しに合わせます。", "book.add([\"日時\", \"結果\"], [now(), \"OK\"])"),
+            new Cmd("Excel", "call", "マクロを動かす", "マクロを動かす マクロを実行 Excelのマクロ エクセルのマクロ VBA", "openExcel(\"…\", macro=True) で開いたブックのマクロを動かします。", "book.runMacro({t:マクロ名})"),
+            new Cmd("Excel", "file", "Excelを保存する", "Excelを保存 エクセルを保存 ブックを保存 上書き保存", "入れ忘れると、書いた内容は残りません。別の名前にするなら book.save(\"控え.xlsx\") です。", "book.save()"),
+            new Cmd("Excel", "close", "Excelを閉じる", "Excelを閉じる エクセルを閉じる ブックを閉じる", "シナリオが終わると自動で閉じるので、途中で閉じたいときだけ使います。", "book.close()"),
+
             new Cmd("ブラウザ", "web", "ページを開く", "ページを開く サイトを開く URLを開く ブラウザを開く", "専用Chromeで開き、読み込みを待ちます。", "openChrome({t:https://})"),
             new Cmd("ブラウザ", "text", "ページの文字を全部取る", "ページの文字を全部 ページ全体 本文", "今のページに見えている文字を、まとめて取り出します。", "value = pageText()"),
             new Cmd("ブラウザ", "link", "ページのURLを取る", "URLを取る アドレスを取る", "今のページのURLを取り出します。", "value = pageUrl()"),
             new Cmd("ブラウザ", "code", "JavaScriptを動かす", "JavaScript ジャバスクリプト スクリプト", "今のページの中で動かし、結果を受け取ります。", "value = runJs({t:document.title})"),
 
-            new Cmd("アプリ・窓", "app", "アプリやファイルを開く", "アプリを開く ファイルを開く 起動 立ち上げる エクセルを開く 開く", "アプリ名、ファイル、フォルダを開きます。", "openApp({t:notepad.exe})"),
+            new Cmd("アプリ・窓", "app", "アプリやファイルを開く", "アプリを開く ファイルを開く 起動 立ち上げる 開く", "アプリ名、ファイル、フォルダを開きます。", "openApp({t:notepad.exe})"),
             new Cmd("アプリ・窓", "window", "窓を前に出す", "窓を前に 前に出す ウィンドウを前 切り替える", "題名にその文字を含む窓を手前に出します。開くまで待ちます。", "focusWindow({t:メモ帳}, {s:10})"),
             new Cmd("アプリ・窓", "branch", "もし窓が開いていれば", "もし窓 窓が開いて 窓があれば ウィンドウがあれば", "窓があるかどうかで、することを変えます。", "if windowExists({t:メモ帳}):\n    pass  # 開いているとき\nelse:\n    pass  # 開いていないとき"),
             new Cmd("アプリ・窓", "close", "窓を閉じる", "窓を閉じる ウィンドウを閉じる アプリを閉じる", "×ボタンを押したのと同じように閉じます。保存の確認が出ることがあります。", "closeWindow({t:メモ帳})")

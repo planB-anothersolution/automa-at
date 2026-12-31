@@ -89,8 +89,47 @@ namespace AutomaAt
                 }
                 catch (Exception e) { report("専用Chromeの操作", false, e.Message); }
             }
+            if (!Host.HasExcel) log("--  Excel： このPCには入っていません（Excel以外の機能は使えます）");
+            else Excel(log, report);
             log(all ? "すべてOKです。" : "NGの行があります。このログを残しておいてください。");
             return all;
+        }
+        /// <summary>新しいブックを作り、化けやすい値を書いて、開き直して同じか確かめる。人が開いているExcelには触らない</summary>
+        static void Excel(Action<string> log, Action<string, bool, string> report)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "オートマ診断 " + Guid.NewGuid().ToString("N").Substring(0, 8) + ".at"); Directory.CreateDirectory(dir);
+            try
+            {
+                string py = Path.Combine(dir, "excel.py");
+                File.WriteAllText(py, @"from at import *
+import datetime
+b = openExcel('診断.xlsx', create=True)
+b.add(['番号', '名前', '数', '日付'], ['001', '=1+1', '1,200', datetime.date(2026, 12, 31)])
+b.add({'番号': '1-2', '名前': '山田', '数': 3.5, '日付': '2027/01/02 09:05:00'})
+b.formula('C4', '=SUM(C2:C3)')
+b.save(); b.close()
+b = openExcel('診断.xlsx')
+for r in b.rows():
+    print('行 ' + '|'.join(str(r[k]) for k in ('番号', '名前', '数', '日付')))
+    if r['名前'] == '山田': b.set(r, '名前', '済')
+print('行 ' + str(b.get('B3')))
+b.save()
+try:
+    print('版 %s' % b.app.Version)
+except Exception as e:
+    print('直 %s' % e)
+b.close()
+", new UTF8Encoding(false));
+                List<string> lines = new List<string>(); RunResult r = null; Host.LastExcel = 0;
+                Thread t = new Thread(delegate() { try { r = new Runner(py, delegate(string s) { lock (lines) lines.Add(s); }).Run(); } catch (Exception e) { lock (lines) lines.Add(e.ToString()); } });
+                t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start(); Stopwatch w = Stopwatch.StartNew(); while (t.IsAlive && w.ElapsedMilliseconds < 90000) Pump(30);
+                List<string> got = lines.FindAll(delegate(string s) { return s.StartsWith("行 "); }); string ver = lines.Find(delegate(string s) { return s.StartsWith("版 "); });
+                bool ok = r != null && r.Outcome == Outcome.Ok && string.Join("/", got.ToArray()) == "行 001|=1+1|1200|2026/12/31/行 1-2|山田|3.5|2027/01/02 09:05:00/行 ||1203.5|/行 済";
+                report("Excelの読み書き", ok, ok ? (w.ElapsedMilliseconds / 1000.0).ToString("0.0") + "秒" : t.IsAlive ? "90秒たっても終わりません" : "\r\n" + string.Join("\r\n", lines.ToArray()));
+                bool left = Host.LastExcel != 0 && new Host(".", log).ExcelLeft(Host.LastExcel); report("Excelの後始末", !left, left ? "見えないExcelが残っています（タスクマネージャーで終了できます）" : "");
+                log(ver != null ? "--  Excel本体への直接操作（book.app）： 使えます（Excel " + ver.Substring(2) + "）" : "--  Excel本体への直接操作（book.app）： 使えません。ほかのExcel機能には影響しません");
+            }
+            finally { try { Directory.Delete(dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
         }
         /// <summary>小さなスクリプトを1本、本番と同じ道すじで動かす</summary>
         static void Script(Form f, Pixels tpl, Func<int> clicks, Action<string, bool, string> report)

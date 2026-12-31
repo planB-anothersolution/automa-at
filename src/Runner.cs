@@ -62,7 +62,7 @@ namespace AutomaAt
             if (host.Nested) return Core();
             using (Native.StopKey key = new Native.StopKey(Stop)) // 切り離したときも、必ず登録を外す
             {
-                if (!key.Registered) log("[注意] 停止キー Shift+Alt+C を登録できませんでした（他のアプリが使用中）。");
+                if (!key.Registered) log("[注意] 停止キー Shift+Alt+C を登録できませんでした。ほかのアプリが同じキーを使っています（OculiXなどの自動化ツールなら、終了すると使えます）。");
                 return Apart();
             }
         }
@@ -72,7 +72,7 @@ namespace AutomaAt
             Thread t = new Thread(delegate() { try { r = Core(); } catch (Exception e) { bad = e; } }); t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start();
             while (!t.Join(50))
             {
-                if (since == 0 || unchecked(Environment.TickCount - since) < 3000) continue; host.Freeze();
+                if (since == 0 || unchecked(Environment.TickCount - since) < 3000) continue; host.Freeze(); host.KillExcel();
                 if (t.Join(500)) break; log("[停止] 停止キーで中断しました。スクリプトが中断を受け付けなかったため、操作を止めて切り離しました。"); RunResult x = new RunResult(); x.Outcome = Outcome.Stopped; x.ExitCode = 3; return x;
             }
             if (bad != null) throw bad is ScriptError ? new ScriptError(bad.Message) : new Exception(bad.ToString()); return r;
@@ -134,7 +134,7 @@ namespace AutomaAt
             }
             finally
             {
-                outp.Flush(); outp.FlushLine(); py.Runtime.Shutdown();
+                outp.Flush(); outp.FlushLine(); host.CloseExcel(); py.Runtime.Shutdown();
             }
             if (res.ExitCode == 0) res.ExitCode = (int)res.Outcome;
             return res;

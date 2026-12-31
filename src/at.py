@@ -372,3 +372,144 @@ def openChrome(url): _h.OpenChrome(str(url))
 def sleep(sec): _h.Sleep(float(sec))
 def popup(msg, title="オートマ"): _h.Popup(str(msg), title)
 def type(*a): return _all().type(*a)
+
+# --- Excel ---
+_Day = None
+def _when(v):
+    """Excelの日付。文字にすると 2026/12/31 や 9:30 になる"""
+    global _Day
+    if _Day is None:
+        import datetime
+        class ExcelDate(datetime.datetime):
+            def __str__(self):
+                t = self.hour or self.minute or self.second
+                if self.year < 1900: return "%d:%02d" % (self.hour, self.minute) + (":%02d" % self.second if self.second else "")
+                d = "%04d/%02d/%02d" % (self.year, self.month, self.day)
+                return d + (" %02d:%02d:%02d" % (self.hour, self.minute, self.second) if t else "")
+        _Day = ExcelDate
+    return _Day(v.Year, v.Month, v.Day, v.Hour, v.Minute, v.Second)
+def _out(v):
+    from System import DateTime
+    return _when(v) if isinstance(v, DateTime) else v
+def _in(v):
+    if v is None or isinstance(v, (str, bool, int, float)): return v
+    if hasattr(v, "year") and hasattr(v, "month"):
+        from System import DateTime
+        return DateTime(v.year, v.month, v.day, getattr(v, "hour", 0), getattr(v, "minute", 0), getattr(v, "second", 0))
+    return str(v)
+def _head(cells):
+    names = []
+    for c in cells:
+        n = str(_out(c)).replace("\n", "").strip(); k = n; i = 2
+        while n and k in names: k = "%s_%d" % (n, i); i += 1
+        names.append(k)
+    return names
+
+class Row(dict):
+    """表の1行。row["列名"] で値、row.number で行番号"""
+    def __missing__(self, k): raise KeyError("「%s」という列がありません。今ある列: %s" % (k, "、".join(self._names)))
+
+class Book(object):
+    """openExcel( ) で開いたブック。シート名を省くと、先頭のシート"""
+    def __init__(self, x): self._x = x; self._top = {}; self._seen = {}  # _top: 見出しの行番号、_seen: 読んだ列名
+    def __enter__(self): return self
+    def __exit__(self, *a): self.close()
+    @property
+    def path(self): return self._x.File
+    @property
+    def sheets(self): return list(self._x.Sheets())
+    @property
+    def app(self): self._seen.clear(); return self._x.App
+    @property
+    def raw(self): self._seen.clear(); return self._x.Raw
+
+    def _cols(self, sheet, head=None):
+        """見出しの行を読み、{列名: 列番号} を返す"""
+        if head is None: head = self._top.get(sheet, 1)
+        self._top[sheet] = head
+        r1, c1, r2, c2 = self._x.Area(sheet)
+        names = _head(self._x.Block(sheet, head, c1, head, c2).Rows[0])
+        cols = dict((n, c1 + i) for i, n in enumerate(names) if n); self._seen[sheet] = (names, cols)
+        return names, cols, (r1, c1, r2, c2)
+    def rows(self, sheet="", head=1):
+        """見出しの行（head）より下を、1行ずつ {列名: 値} にして返す。空の行は飛ばす"""
+        sheet = str(sheet); names, cols, area = self._cols(sheet, int(head)); out = []; shown = [n for n in names if n]
+        if not shown: raise ValueError("%s行目に見出しがありません。見出しが別の行にあるなら rows(\"シート名\", head=行番号) と書いてください" % head)
+        at = int(head) + 1
+        while at <= area[2]:
+            end = min(at + 1999, area[2]); b = self._x.Block(sheet, at, area[1], end, area[3])
+            for i, cells in enumerate(b.Rows):
+                if b.HasDate: cells = [_out(c) for c in cells]
+                r = Row(zip(names, cells)); r.pop("", None)
+                if all(v == "" for v in r.values()): continue
+                r.number = at + i; r.sheet = sheet; r._names = shown; out.append(r)
+            at = end + 1
+        return out
+    def _place(self, a):
+        """(場所) (シート, 場所) (行, 列名) (シート, 行, 列名) を読み分ける"""
+        a = list(a); sheet = ""
+        if len(a) == 3 or (len(a) == 2 and isinstance(a[0], str)): sheet = str(a.pop(0))
+        if len(a) == 1 and isinstance(a[0], str): return sheet, a[0], None
+        if len(a) != 2 or not isinstance(a[0], (Row, int)): raise TypeError("場所は \"B3\"、または 行と\"列名\" で書いてください")
+        row, col = a
+        if isinstance(row, Row):
+            if sheet and row.sheet and sheet != row.sheet: raise ValueError("この行は「%s」のものです。「%s」には使えません" % (row.sheet, sheet))
+            sheet = sheet or row.sheet; n = row.number
+        else: n = row
+        if isinstance(col, int): return sheet, n, col
+        names, cols = self._seen.get(sheet) or self._cols(sheet)[:2]
+        if col not in cols: names, cols, area = self._cols(sheet)
+        if col not in cols: raise KeyError("「%s」という列がありません。今ある列: %s" % (col, "、".join(n for n in names if n)))
+        return sheet, n, cols[col]
+    def get(self, *where):
+        """値を読む。B2:D4 のような範囲なら、行ごとの一覧で返す"""
+        s, r, c = self._place(where)
+        b = self._x.ReadAt(s, r) if c is None else self._x.Block(s, r, c, r, c)
+        rows = [[_out(v) for v in x] for x in b.Rows]
+        return rows[0][0] if len(rows) == 1 and len(rows[0]) == 1 else rows
+    def text(self, *where):
+        """画面に見えているとおりの文字を読む"""
+        s, r, c = self._place(where); return self._x.TextAt(s, r) if c is None else self._x.TextOf(s, r, c)
+    def set(self, *a):
+        """set("B3", 値)  set("シート", "B3", 値)  set(row, "列名", 値)"""
+        if len(a) < 2: raise TypeError("set(場所, 値) のように書いてください")
+        v = a[-1]; s, r, c = self._place(a[:-1])
+        if c is None: self._x.WriteAt(s, r, _in(v))
+        else: self._x.Write(s, r, c, _in(v))
+        if isinstance(a[0], Row): a[0][a[1]] = v
+        elif len(a) == 4 and isinstance(a[1], Row): a[1][a[2]] = v
+    def formula(self, *a):
+        """formula("B5", "=SUM(B2:B4)")  formula("シート", "B5", "=…")"""
+        s, r, c = self._place(a[:-1])
+        if c is not None: raise TypeError("式を入れる場所は \"B5\" のように書いてください")
+        self._x.FormulaAt(s, r, str(a[-1]))
+    def add(self, *a):
+        """いちばん下に1行足す。add(["日時", "結果"], [now(), "OK"])  add({"日時": now()})  先頭にシート名も書ける"""
+        from System import Array, Int32, Object
+        a = list(a); sheet = str(a.pop(0)) if a and isinstance(a[0], str) else ""
+        if len(a) == 1: names = [str(k) for k in a[0].keys()]; vals = [a[0][k] for k in a[0].keys()]
+        else:
+            names = [str(k) for k in a[0]]; vals = list(a[1])
+            if len(names) != len(vals): raise ValueError("列名が %d 個、値が %d 個です。数をそろえてください" % (len(names), len(vals)))
+        have, cols, area = self._cols(sheet)
+        if not cols:
+            top = self._top[sheet]; self._x.WriteRow(sheet, top, Array[Int32](range(1, len(names) + 1)), Array[Object](names)); cols = dict((n, i + 1) for i, n in enumerate(names)); last = top
+        else:
+            extra = [n for n in names if n not in cols]
+            if extra: raise ValueError("列「%s」がありません。今ある列: %s" % ("、".join(extra), "、".join(n for n in have if n)))
+            last = area[2]; top = self._top[sheet]
+            while last > top:
+                first = max(top + 1, last - 499); rows = self._x.Block(sheet, first, area[1], last, area[3]).Rows; n = len(rows)
+                while n > 0 and all(v == "" for v in rows[n - 1]): n -= 1
+                last = first + n - 1
+                if n > 0: break
+        self._x.WriteRow(sheet, last + 1, Array[Int32]([cols[n] for n in names]), Array[Object]([_in(v) for v in vals])); return last + 1
+    def save(self, path="", overwrite=False): self._x.Save(str(path), bool(overwrite))
+    def close(self): self._x.Close()
+    def runMacro(self, name, *args):
+        from System import Array, Object
+        self._seen.clear()
+        return _out(self._x.RunMacro(str(name), Array[Object]([_in(v) for v in args])))
+def openExcel(path, show=False, readOnly=False, password="", macro=False, create=False):
+    """Excelのブックを開く。もう開いていれば、それを使う"""
+    return Book(_h.OpenExcel(str(path), bool(show), bool(readOnly), str(password), bool(macro), bool(create)))

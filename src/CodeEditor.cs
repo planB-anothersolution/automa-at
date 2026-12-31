@@ -207,7 +207,7 @@ namespace AutomaAt
 
         // ---- 文字の分類 ----
         static readonly HashSet<string> Words = new HashSet<string>("and as assert break class continue def del elif else except finally for from global if import in is lambda None nonlocal not or pass raise return True False try while with yield".Split(' '));
-        static readonly HashSet<string> Calls = new HashSet<string>("click doubleClick rightClick hover dragDrop type paste wait waitVanish exists find findAll Pattern Region Screen Location similar targetOffset ui select openChrome exact wheel setAutoWaitTimeout highlight popup sleep keyDown keyUp getScore print log stop fail confirm ask choose runAt getText runJs pageText pageUrl readText writeText readJson writeJson readCsv appendCsv getClipboard setClipboard now screenshot openApp focusWindow windowExists closeWindow exit range".Split(' '));
+        static readonly HashSet<string> Calls = new HashSet<string>("click doubleClick rightClick hover dragDrop type paste wait waitVanish exists find findAll Pattern Region Screen Location similar targetOffset ui select openChrome exact wheel setAutoWaitTimeout highlight popup sleep keyDown keyUp getScore print log stop fail confirm ask choose runAt getText runJs pageText pageUrl readText writeText readJson writeJson readCsv appendCsv openExcel rows runMacro getClipboard setClipboard now screenshot openApp focusWindow windowExists closeWindow exit range".Split(' '));
         static readonly Regex Png = new Regex("^[^\"'\\\\/:*?<>|\n]+\\.png$", RegexOptions.IgnoreCase);
 
         List<Token> Scan()

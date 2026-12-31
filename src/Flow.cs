@@ -107,7 +107,7 @@ namespace AutomaAt
                 n.Kind = FlowKind.Loop; n.Icon = "loop"; n.Group = "分岐・繰り返し"; Match f = Regex.Match(head, @"^(.+?)\s+in\s+(.+)$"); string name = f.Groups[1].Value, over = f.Groups[2].Value.Trim(), fn; List<string> a;
                 if (w == "while") n.Title = head == "True" || head == "1" ? "ずっと繰り返す" : Cond(head, n) + "間、繰り返す"; else if (!f.Success) n.Title = head + " を繰り返す";
                 else if (Call(over, out fn, out a) && fn == "range") n.Title = a.Count == 1 ? Say(a[0], n) + "回繰り返す" : a.Count > 1 ? Say(a[0], n) + "から" + Say(a[1], n) + "の手前まで繰り返す" : "繰り返す";
-                else if (Call(over, out fn, out a) && fn == "readCsv" && a.Count > 0) n.Title = Say(a[0], n) + "の1行ずつ、繰り返す"; else n.Title = Say(over, n) + "を1つずつ、繰り返す";
+                else if (Call(over, out fn, out a) && fn == "readCsv" && a.Count > 0) n.Title = Say(a[0], n) + "の1行ずつ、繰り返す"; else if (Call(over, out fn, out a) && fn == "book.rows") n.Title = "Excelの" + (a.Count > 0 && Lit(a[0]) != null ? "シート" + Say(a[0], n) + "の" : "") + "1行ずつ、繰り返す"; else n.Title = Say(over, n) + "を1つずつ、繰り返す";
                 if (w == "while" && n.Title.EndsWith("い間、繰り返す")) { } n.Body = Under(l, rest); n.Last = End(n.Body, l.End);
                 if (at < ls.Count && ls[at].Indent == l.Indent && Regex.IsMatch(ls[at].Text, @"^else\s*:")) { L e = ls[at++]; End(Under(e, ""), 0); }
                 return n;
@@ -185,9 +185,34 @@ namespace AutomaAt
                 case "openApp": n.Group = "アプリ・窓"; n.Icon = "app"; n.Title = s(0) + "を開く"; break;
                 case "focusWindow": n.Group = "アプリ・窓"; n.Icon = "window"; n.Title = s(0) + "の窓を前に出す"; break;
                 case "closeWindow": n.Group = "アプリ・窓"; n.Icon = "close"; n.Title = s(0) + "の窓を閉じる"; break;
+                case "openExcel": n.Group = "Excel"; n.Icon = "table"; n.Title = "Excel" + s(0) + "を開く"; into = ""; break;
+                case "book.rows": case "book.get": case "book.text": case "book.set": case "book.formula": case "book.add": case "book.save": case "book.close": case "book.runMacro":
+                    n.Group = "Excel"; r = Book(f.Substring(5), a, n, into); if (r == null) return false; n.Title = r; break;
                 default: n.Group = "データ"; r = Data(f, a, n, s, into); if (r == null) return false; n.Title = r; break;
             }
             if (to != null && into.Length > 0 && n.Title.IndexOf(into, StringComparison.Ordinal) < 0) n.Title += into; return true;
+        }
+        /// <summary>Excelの場所の言い方： B2、その行の「結果」、シート「申請」の B2</summary>
+        string Place(List<string> a, int c, FlowNode n)
+        {
+            int i = 0; string sheet = ""; if (c == 3 || c == 2 && Lit(a[0]) != null) { sheet = "シート" + Say(a[0], n) + "の "; i = 1; }
+            if (c - i == 1) { string x = Lit(a[i]) ?? Say(a[i], n); return sheet + x + " "; } if (c - i != 2) return null;
+            string row = Say(a[i], n); return sheet + (row == "row" ? "その行" : Regex.IsMatch(row, @"^\d+$") ? row + "行目" : row) + "の" + Say(a[i + 1], n);
+        }
+        string Book(string f, List<string> a, FlowNode n, string into)
+        {
+            int c = a.Count; string p; n.Icon = "table";
+            switch (f)
+            {
+                case "rows": return "Excelの表を全部読む" + into;
+                case "get": case "text": n.Icon = "extract"; p = Place(a, c, n); return p == null ? null : "Excelの" + Air(p, true).TrimEnd() + (p.EndsWith(" ") ? " " : "") + "を読む" + into;
+                case "set": case "formula": n.Icon = "edit"; p = Place(a, c - 1, n); return p == null ? null : "Excelの" + Air(p, true).TrimEnd() + (p.EndsWith(" ") ? " " : "") + "に" + Say(a[c - 1], n) + (f == "set" ? "を書く" : "の式を入れる");
+                case "add":
+                    { int i = c > 0 && Lit(a[0]) != null ? 1 : 0; List<string> x = new List<string>(); if (c > i && a[i].StartsWith("[")) foreach (string q in Args(a[i].Substring(1, Math.Max(0, a[i].Length - 2)))) x.Add(Lit(q) ?? q); return "Excelの" + (i == 1 ? "シート" + Say(a[0], n) + "の" : "表の") + "下に1行追加" + (x.Count > 0 ? "（" + string.Join("、", x.ToArray()) + "）" : ""); }
+                case "save": n.Icon = "file"; return c > 0 ? "Excelを" + Say(a[0], n) + "という名前で保存する" : "Excelを保存する";
+                case "close": n.Icon = "close"; return "Excelを閉じる"; case "runMacro": n.Icon = "call"; return "Excelのマクロ" + (c > 0 ? Say(a[0], n) : "") + "を動かす" + into;
+            }
+            return null;
         }
         string Data(string f, List<string> a, FlowNode n, Func<int, string> s, string into)
         {
@@ -257,7 +282,7 @@ namespace AutomaAt
         static List<string> Args(string s) { List<string> r = Split(s, ","); if (r[r.Count - 1].Length == 0) r.RemoveAt(r.Count - 1); return r; }
         static bool Call(string s, out string f, out List<string> a)
         {
-            f = null; a = null; Match m = Regex.Match(s, @"^([^\W\d]\w*)\("); if (!m.Success || Close(s, m.Length - 1) != s.Length - 1) return false; f = m.Groups[1].Value; a = Args(s.Substring(m.Length, s.Length - m.Length - 1)); return true;
+            f = null; a = null; Match m = Regex.Match(s, @"^([^\W\d]\w*)\("); if (!m.Success) m = Regex.Match(s, @"^book\w*\.(?:rows|get|set|text|formula|add|save|close|runMacro)\("); if (!m.Success || Close(s, m.Length - 1) != s.Length - 1) return false; f = m.Groups[1].Success && m.Groups[1].Length > 0 ? m.Groups[1].Value : "book" + m.Value.Substring(m.Value.IndexOf('.')).TrimEnd('('); a = Args(s.Substring(m.Length, s.Length - m.Length - 1)); return true;
         }
     }
 }

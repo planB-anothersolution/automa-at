@@ -312,6 +312,8 @@ namespace AutomaAt
         public void Open(string url, Action check)
         {
             Page hit = null, blank = null; lock (pages) foreach (Page p in pages.Values) { if (p.Type != "page") continue; if (p.Url.Split('#')[0] == url.Split('#')[0]) hit = p; if (p.Url == "about:blank") blank = p; }
+            // 前に読み込めなかったタブは、同じURLでも中身がエラー画面なので、開き直す
+            if (hit != null) try { if (Call(hit.Session, "Runtime.evaluate", new JObj().Set("expression", "location.href").Set("returnByValue", true)).Obj("result").Str("value").StartsWith("chrome-error:")) { blank = hit; hit = null; } } catch (CdpError) { }
             if (hit == null)
             {
                 if (blank != null) hit = blank;

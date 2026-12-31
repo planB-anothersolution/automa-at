@@ -15,6 +15,7 @@ namespace AutomaAt
     public sealed partial class Host
     {
         Host parent; int depth;
+        internal string ExcelPath(string p) { return Full(p, true); }
         string Full(string p, bool make)
         {
             string f = Path.GetFullPath(Path.Combine(dir, p)); if (make) Directory.CreateDirectory(Path.GetDirectoryName(f)); return f;
