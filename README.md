@@ -120,6 +120,28 @@ Windows 10 / 11 で動きます。Python や Visual Studio は要りません。
 | [`manual.html`](manual.html) | 画面写真つきの使い方、全7ページ。ダウンロードして開くか、アプリで <kbd>F1</kbd> |
 | [リファレンス](docs/reference.md) | 命令の一覧、探し方の仕組み、制限、ソースの構成 |
 
+## 感想を聞かせてください
+
+使ってみて気づいたこと、困ったこと、ほしい機能を、[Issue](https://github.com/planB-anothersolution/automa-at/issues) で教えてください。ひとことでも歓迎です。
+Issueは誰でも見られます。画面写真やログに、業務の情報や氏名が写っていないかを確かめてから載せてください。
+
+## ライセンス
+
+[Sustainable Use License 1.0](LICENSE) です。ソースを公開していますが、販売などに制限があるので、いわゆる「オープンソース」ではありません。
+
+| 自由にできること | 相談してほしいこと |
+|---|---|
+| 個人で使う、会社の自分たちの業務で使う | オートマの全部や一部を売る |
+| 中身を変える、社内のアプリに機能として組み込む | 有償のアプリやサブスクに取り入れる |
+| 無料・非営利で人に配る（変えたものも） | 営利目的で配る、他社へのサービスとして提供する |
+
+- 配るときは、`LICENSE` と著作権表示を残し、変えた場合は「変更した」と書いてください
+- 権利は作者に残ります。無保証で、使って生じた損害の責任は負えません
+- 相談は [Issue](https://github.com/planB-anothersolution/automa-at/issues) へどうぞ。詳しい条件は、そのあと別の方法でやりとりします
+- コードの提案（Pull Request）は、今は受け付けていません。アイデアをIssueで教えてください
+
+この表は目安で、正式な条件は [`LICENSE`](LICENSE)（英語）です。`bin/` に入っているIronPythonとPythonの標準ライブラリには、それぞれのライセンス（[IronPython](bin/IronPython-LICENSE.txt)、[Python](bin/Python-StdLib-LICENSE.txt)）が適用されます。
+
 ## 今の状態
 
 開発中です（v0.10.1）。画像の文字を読み取る機能（OCR）と、Excelの直接操作にはまだ対応していません。CSVは読み書きできます。
