@@ -93,6 +93,7 @@
 - 終わる: `exit()`＝正常、`stop(理由)`＝中断、`fail(理由)`＝エラー
 - 取り出す: `getText("名前.png")` `pageText()` `pageUrl()` `runJs(式)` `getClipboard()` `now("%Y%m%d")`
 - ファイル: `readCsv` `appendCsv("結果.csv", ["日時"], [now()])` `readText` `writeText` `readJson` `writeJson` `screenshot`（場所を省くと .at フォルダの中）
+- Excel: `openExcel("一覧.xlsx")`（下の「Excel」）
 - アプリと窓: `openApp` `focusWindow(題名)` `windowExists(題名)` `closeWindow(題名)`
 - 別の .at を動かす: `runAt("名前")`
 - 画像の条件: `Pattern("a.png").similar(0.85).targetOffset(10, 0)`
@@ -100,6 +101,42 @@
 - その他: `highlight` `getScore` `popup` `sleep` `exit` `Settings.MinSimilarity` `setAutoWaitTimeout(秒)`
 
 文法は IronPython 3.4（Python 3.4相当＋f-string）。`json` などの標準ライブラリも使えます。
+
+## Excel
+
+PCに入っているExcelを、COMという窓口を通して動かす。追加のソフトは要らない。
+
+```python
+book = openExcel("申請一覧.xlsx")          # 場所を省くと .at フォルダの中
+for row in book.rows("申請"):              # 1行目が見出し。シート名を省くと先頭のシート
+    if row["状態"] == "済": continue
+    paste("品名.png", row["品名"])
+    book.set(row, "状態", "済")
+book.save()
+```
+
+| 書き方 | すること |
+|---|---|
+| `openExcel(名前, show=True)` | 画面に出して開く。終わっても開いたまま残る（ふだんは見えないまま動き、終わると閉じる） |
+| `create=True` `readOnly=True` `password="…"` `macro=True` | なければ作る／読むだけ／パスワード／マクロを使えるようにする（Excel側の設定に従う） |
+| `book.rows("シート", head=3)` | 見出しが3行目の表。空の行は飛ばす。`row.number` で行番号 |
+| `book.get("B2")` `book.get("シート", "B2:D9")` `book.get(row, "列名")` | 読む。範囲なら行ごとの一覧 |
+| `book.text("B2")` | 画面に見えているとおりの文字で読む（表示形式の 001 や ¥1,200 など） |
+| `book.set("B2", 値)` `book.set("シート", "B2", 値)` `book.set(row, "列名", 値)` | 書く |
+| `book.formula("B9", "=SUM(B2:B8)")` | 式を入れる |
+| `book.add(["日時", "結果"], [now(), "OK"])` | 表の下に1行足す。先頭にシート名も書ける。空のシートなら見出しも作る |
+| `book.save()` `book.save("控え.xlsx", overwrite=True)` `book.close()` | 保存、別の名前で保存、閉じる |
+| `book.runMacro("名前", 値…)` `book.sheets` | マクロを動かす、シート名の一覧 |
+| `book.app` `book.raw` | Excel本体とブックに直接触る（VBAと同じ名前で呼ぶ。使えるかは自己診断に出る） |
+
+- 書く文字は、紛れのない数（`1,200`）と日付（`2026/12/31`）だけを数・日付に変える。`001`、`1-2`、`=1+1` は文字のまま入る
+- 読んだ日付は、文字にすると `2026/12/31`。形を変えるなら `row["日付"].strftime("%Y-%m-%d")`
+- 保存は `save()` を書いたときだけ。書いたのに保存していなければ、ログで知らせる
+- もとから開いているブックは、開いたまま使い、閉じない。`save()` すると、人が入力した分も一緒に保存される。OneDriveやSharePointのブックは、開いていることに気づけず読み取り専用になることがある
+- ほかの人が使っているブックは、読み取り専用で開いて知らせる
+- フィルターや非表示の行も読む。結合したセルは、左上だけに値がある
+- マクロが窓（MsgBoxなど）を出すと、見えないExcelでは押せずに止まる。`show=True` で開く
+- 途中で止めても、自分で起動したExcelは終わらせる。オートマ自体を強制終了したときだけ、見えないExcelが残ることがある
 
 ## 仕様のメモ
 
@@ -123,6 +160,7 @@
 | `src/Commands.cs` | コマンドの一覧と、言葉での指示の読み取り |
 | `src/Palette.cs` | 左のコマンド一覧の画面 |
 | `src/Flow.cs` | コードを業務の言葉のフローに読み替える |
+| `src/Excel.cs` | Excelの操作（COM） |
 | `src/FlowView.cs` | フローの配置と表示、確認用ページの書き出し |
 | `src/Tools.cs` | 窓、ファイル、問いかけなどの命令の本体 |
 | `manual.html` | 使い方の説明（1ファイルで完結） |
